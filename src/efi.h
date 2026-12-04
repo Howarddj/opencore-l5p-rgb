@@ -47,8 +47,71 @@ typedef struct _EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL;
 struct _EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL {
   VOID       *Reset;
   EFI_STATUS (EFIAPI *OutputString)(EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *This, CHAR16 *String);
-  /* remaining members unused */
+  VOID       *TestString;
+  EFI_STATUS (EFIAPI *QueryMode)(EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *This, UINTN ModeNumber, UINTN *Columns, UINTN *Rows);
+  VOID       *SetMode;
+  EFI_STATUS (EFIAPI *SetAttribute)(EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *This, UINTN Attribute);
+  EFI_STATUS (EFIAPI *ClearScreen)(EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *This);
+  EFI_STATUS (EFIAPI *SetCursorPosition)(EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *This, UINTN Column, UINTN Row);
+  EFI_STATUS (EFIAPI *EnableCursor)(EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *This, BOOLEAN Visible);
+  VOID       *Mode;
 };
+
+/* ---- Simple text input ---- */
+typedef struct { UINT16 ScanCode; CHAR16 UnicodeChar; } EFI_INPUT_KEY;
+typedef struct _EFI_SIMPLE_TEXT_INPUT_PROTOCOL EFI_SIMPLE_TEXT_INPUT_PROTOCOL;
+struct _EFI_SIMPLE_TEXT_INPUT_PROTOCOL {
+  EFI_STATUS (EFIAPI *Reset)(EFI_SIMPLE_TEXT_INPUT_PROTOCOL *This, BOOLEAN ExtendedVerification);
+  EFI_STATUS (EFIAPI *ReadKeyStroke)(EFI_SIMPLE_TEXT_INPUT_PROTOCOL *This, EFI_INPUT_KEY *Key);
+  EFI_EVENT  WaitForKey;
+};
+
+#define SCAN_UP    0x01
+#define SCAN_DOWN  0x02
+#define SCAN_RIGHT 0x03
+#define SCAN_LEFT  0x04
+#define SCAN_ESC   0x17
+#define CHAR_BACKSPACE       0x0008
+#define CHAR_CARRIAGE_RETURN 0x000D
+
+#define EFI_BLACK        0x00
+#define EFI_BLUE         0x01
+#define EFI_GREEN        0x02
+#define EFI_CYAN         0x03
+#define EFI_RED          0x04
+#define EFI_MAGENTA      0x05
+#define EFI_BROWN        0x06
+#define EFI_LIGHTGRAY    0x07
+#define EFI_DARKGRAY     0x08
+#define EFI_LIGHTBLUE    0x09
+#define EFI_LIGHTGREEN   0x0A
+#define EFI_LIGHTCYAN    0x0B
+#define EFI_LIGHTRED     0x0C
+#define EFI_LIGHTMAGENTA 0x0D
+#define EFI_YELLOW       0x0E
+#define EFI_WHITE        0x0F
+#define EFI_TEXT_ATTR(f, b) ((f) | ((b) << 4))
+
+/* ---- Runtime services (variables only) ---- */
+#define EFI_VARIABLE_NON_VOLATILE       0x00000001
+#define EFI_VARIABLE_BOOTSERVICE_ACCESS 0x00000002
+#define EFI_VARIABLE_RUNTIME_ACCESS     0x00000004
+
+typedef struct {
+  EFI_TABLE_HEADER Hdr;
+  VOID *GetTime;
+  VOID *SetTime;
+  VOID *GetWakeupTime;
+  VOID *SetWakeupTime;
+  VOID *SetVirtualAddressMap;
+  VOID *ConvertPointer;
+  EFI_STATUS (EFIAPI *GetVariable)(CHAR16 *VariableName, EFI_GUID *VendorGuid, UINT32 *Attributes,
+                                   UINTN *DataSize, VOID *Data);
+  VOID *GetNextVariableName;
+  EFI_STATUS (EFIAPI *SetVariable)(CHAR16 *VariableName, EFI_GUID *VendorGuid, UINT32 Attributes,
+                                   UINTN DataSize, VOID *Data);
+  /* remaining members unused */
+} EFI_RUNTIME_SERVICES;
 
 /* ---- Locate search type ---- */
 typedef enum { AllHandles = 0, ByRegisterNotify = 1, ByProtocol = 2 } EFI_LOCATE_SEARCH_TYPE;
@@ -65,7 +128,7 @@ typedef struct {
   EFI_STATUS (EFIAPI *FreePool)(VOID *Buffer);
   VOID *CreateEvent;
   VOID *SetTimer;
-  VOID *WaitForEvent;
+  EFI_STATUS (EFIAPI *WaitForEvent)(UINTN NumberOfEvents, EFI_EVENT *Event, UINTN *Index);
   VOID *SignalEvent;
   VOID *CloseEvent;
   VOID *CheckEvent;
@@ -103,12 +166,12 @@ typedef struct {
   CHAR16                          *FirmwareVendor;
   UINT32                           FirmwareRevision;
   EFI_HANDLE                       ConsoleInHandle;
-  VOID                            *ConIn;
+  EFI_SIMPLE_TEXT_INPUT_PROTOCOL  *ConIn;
   EFI_HANDLE                       ConsoleOutHandle;
   EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *ConOut;
   EFI_HANDLE                       StandardErrorHandle;
   EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *StdErr;
-  VOID                            *RuntimeServices;
+  EFI_RUNTIME_SERVICES            *RuntimeServices;
   EFI_BOOT_SERVICES               *BootServices;
   UINTN                            NumberOfTableEntries;
   VOID                            *ConfigurationTable;

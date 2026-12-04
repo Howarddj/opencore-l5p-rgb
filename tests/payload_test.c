@@ -1,6 +1,6 @@
 /* Host-side test: argument parsing + payload layout must match
  * 4JX/L5P-Keyboard-RGB driver/src/lib.rs build_payload(). */
-#include "../src/L5pRgbDxe.c"
+#include "../src/l5p.c"
 #include <stdio.h>
 
 static int fails;
@@ -8,12 +8,11 @@ static int fails;
 static void run (const CHAR16 *args, const UINT8 expect[33], const char *name)
 {
   UINT8 p[33]; const CHAR16 *s = args; UINTN i, start = 0, len = 0;
-  mCfg.Effect = FX_STATIC; mCfg.Speed = 2; mCfg.Brightness = 2;
-  for (i = 0; i < 12; i++) mCfg.Rgb[i] = 0xFF;
+  L5pSetDefaults ();
   while (s[len]) len++;
   for (i = 0; i <= len; i++)
-    if (i == len || s[i] == L' ') { if (i > start) ParseToken (s + start, i - start); start = i + 1; }
-  BuildPayload (p);
+    if (i == len || s[i] == L' ') { if (i > start) L5pParseToken (s + start, i - start); start = i + 1; }
+  L5pBuildPayload (p);
   for (i = 0; i < 33; i++) if (p[i] != expect[i]) {
     printf ("FAIL %s: byte %zu = %02x, want %02x\n", name, (size_t)i, p[i], expect[i]); fails++; return; }
   printf ("ok   %s\n", name);

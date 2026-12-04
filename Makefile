@@ -1,4 +1,4 @@
-# Build L5pRgbDxe.efi with clang + lld (no EDK2 needed).
+# Build with clang + lld (no EDK2 needed).
 # Arch:   sudo pacman -S clang lld make
 # Debian: sudo apt install clang lld make
 
@@ -7,33 +7,43 @@ LD      := lld-link
 
 CFLAGS  := --target=x86_64-unknown-windows -ffreestanding -fshort-wchar -mno-red-zone \
            -fno-stack-protector -fno-builtin -mno-stack-arg-probe -Os -Wall -Wextra -Werror
-LDFLAGS := -subsystem:efi_boot_service_driver -entry:efi_main -nodefaultlib -dynamicbase -fixed:no -base:0x10000000
+LDBASE  := -entry:efi_main -nodefaultlib -dynamicbase -fixed:no -base:0x10000000
 
-OUT := build/L5pRgbDxe.efi
+DRIVER  := build/L5pRgbDxe.efi
+SETUP   := build/L5pRgbSetup.efi
+APP     := build/L5pRgbApp.efi
 
-all: $(OUT)
+all: $(DRIVER) $(SETUP) $(APP)
 
-build/%.o: src/%.c src/efi.h
+build/%.o: src/%.c src/efi.h src/l5p.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OUT): build/L5pRgbDxe.o
-	$(LD) $(LDFLAGS) -out:$@ $^
+$(DRIVER): build/L5pRgbDxe.o build/l5p.o
+	$(LD) -subsystem:efi_boot_service_driver $(LDBASE) -out:$@ $^
 
-clean:
-	rm -rf build
+$(SETUP): build/L5pRgbSetup.o build/l5p.o
+	$(LD) -subsystem:efi_application $(LDBASE) -out:$@ $^
 
-.PHONY: all clean app test
+# The UEFI Shell refuses to start driver images, so the same driver code is
+# also linked as an application for testing from OpenShell / QEMU.
+$(APP): build/L5pRgbDxe.o build/l5p.o
+	$(LD) -subsystem:efi_application $(LDBASE) -out:$@ $^
 
-# Same code linked as a UEFI application, so it can be run from the UEFI
-# Shell for testing (the Shell refuses to start driver images).
-app: build/L5pRgbApp.efi
-
-build/L5pRgbApp.efi: build/L5pRgbDxe.o
-	$(LD) $(subst efi_boot_service_driver,efi_application,$(LDFLAGS)) -out:$@ $^
+app: $(APP)
 
 # Host-side unit test for argument parsing and the report bytes.
 test:
 	@mkdir -p build
 	clang -fshort-wchar -fno-builtin -w tests/payload_test.c -o build/payload_test
 	./build/payload_test
+
+# Boots OVMF in QEMU and drives both binaries from the UEFI Shell.
+# Arch: sudo pacman -S qemu-system-x86 edk2-ovmf   (pass OVMF paths if they differ)
+qemu-test: all
+	python3 tests/qemu_test.py build $(OVMF_CODE) $(OVMF_VARS)
+
+clean:
+	rm -rf build
+
+.PHONY: all app test qemu-test clean

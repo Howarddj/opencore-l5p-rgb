@@ -20,30 +20,20 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang lld make qemu-system-x86 ovmf
 
       - name: Build
-        run: make all app
+        run: make all
 
       - name: Unit test (report bytes)
         run: make test
 
-      - name: Boot test in QEMU + OVMF
-        run: |
-          mkdir -p esp
-          cp build/L5pRgbApp.efi esp/L5pRgb.efi
-          printf 'fs0:\r\nL5pRgb.efi verbose retries=1\r\nL5pRgb.efi verbose vid=0627 pid=0001\r\nreset -s\r\n' > esp/startup.nsh
-          cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
-          timeout 180 qemu-system-x86_64 -machine q35 -m 512 -nographic -no-reboot -net none \
-            -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
-            -drive if=pflash,format=raw,file=vars.fd \
-            -drive file=fat:rw:esp,format=raw,media=disk \
-            -device qemu-xhci -device usb-kbd | tee qemu.log
-          grep -q "no supported keyboard found" qemu.log
-          grep -q "0627:0001 if 00" qemu.log
+      - name: QEMU + OVMF test (driver, setup menu, NVRAM)
+        run: make qemu-test
 
       - uses: actions/upload-artifact@v4
         with:
-          name: L5pRgbDxe
+          name: L5pRgb
           path: |
             build/L5pRgbDxe.efi
+            build/L5pRgbSetup.efi
             build/L5pRgbApp.efi
 
       - name: Release
@@ -52,5 +42,6 @@ jobs:
         with:
           files: |
             build/L5pRgbDxe.efi
+            build/L5pRgbSetup.efi
             build/L5pRgbApp.efi
           generate_release_notes: true
