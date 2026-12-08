@@ -20,6 +20,7 @@ typedef struct {
   UINT16  ExtraPid;
   UINT32  Retries;
   BOOLEAN UseNvram;
+  UINT8   Theme;       /* setup tool only: 0 = default (dark), 1 = dark, 2 = light */
 } L5P_CONFIG;
 
 /* What is stored in NVRAM (variable L5pRgbConfig). */
@@ -49,6 +50,7 @@ void        L5pSetZone (UINTN Zone, UINT32 Rgb);
 UINT32      L5pGetZone (UINTN Zone);
 const char *L5pEffectName (UINT8 Effect);
 void        L5pBuildPayload (UINT8 Payload[33]);
+void        L5pPrintSummary (void);      /* verbose only: effect, brightness, speed, zones */
 
 /* Send the current gCfg to every matching keyboard.
  * Returns how many interfaces accepted it; *Found says if any matched. */

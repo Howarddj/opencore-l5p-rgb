@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Boot OVMF in QEMU and exercise both binaries from the UEFI Shell.
+"""Boot OVMF in QEMU and exercise the driver and the setup screen from the UEFI Shell.
 
-QEMU's emulated USB keyboard (0627:0001) stands in for the Legion controller
-via vid=/pid= overrides; it rejects the feature report, which is expected.
+QEMU's emulated USB keyboard (0627:0001) stands in for the Legion controller via vid=/pid= overrides; it rejects the
+feature report, which is expected. The setup screen is graphical, so the test watches the framebuffer (screendump)
+to know when it is up, presses keys through the QEMU monitor, and checks the result through the driver's verbose
+output.
 
 Checks:
-  1. driver code finds the USB device and sends the report
-  2. L5pRgbSetup changes settings with key presses and saves them to NVRAM
-  3. the driver then loads the saved settings
+  1. the driver code finds the USB device and sends the report, with the default settings
+  2. the setup screen: breath, brightness Low, speed 3, zone 1 typed as hex 00ff00, then Save (to NVRAM)
+  3. the driver then loads exactly those settings
   4. nvram=off ignores them
-  5. "Remove saved settings" deletes them again
+  5. the setup screen's "Remove saved" (R) deletes them again
 
 Usage: tests/qemu_test.py BUILD_DIR [OVMF_CODE] [OVMF_VARS]
 """
@@ -31,6 +33,7 @@ script = [
     "fs0:",
     "echo ==1",
     f"L5pRgbApp.efi verbose {T}",
+    "echo ==2",
     f"L5pRgbSetup.efi {T}",
     "echo ==3",
     f"L5pRgbApp.efi verbose {T}",
@@ -47,6 +50,7 @@ with open(os.path.join(esp, "startup.nsh"), "w") as fh:
 
 serial = os.path.join(tmp, "serial.log")
 sock = os.path.join(tmp, "mon.sock")
+shot = os.path.join(tmp, "shot.ppm")
 qemu = subprocess.Popen([
     "qemu-system-x86_64", "-machine", "q35", "-m", "512", "-display", "none", "-no-reboot", "-net", "none",
     "-serial", f"file:{serial}", "-monitor", f"unix:{sock},server,nowait",
@@ -70,39 +74,71 @@ def log():
         return re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", fh.read().decode("latin-1"))
 
 
-def wait_for(text, after=None, timeout=90):
+def fail(msg):
+    print(log())
+    qemu.kill()
+    sys.exit(msg)
+
+
+def gui_visible():
+    """True while the setup screen is up: its dark background (0x1C1C1E) covers most of the screen."""
+    if os.path.exists(shot):
+        os.remove(shot)
+    mon.sendall(f"screendump {shot}\n".encode())
+    time.sleep(0.8)
+    try:
+        with open(shot, "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return False
+    i = data.find(b"255\n")
+    if i < 0:
+        return False
+    px = data[i + 4:]
+    return px.count(bytes([0x1C, 0x1C, 0x1E])) > len(px) // 3 // 2
+
+
+def wait_gui(timeout=120):
     end = time.time() + timeout
     while time.time() < end:
-        out = log()
-        if after is not None:
-            i = out.find(after)
-            out = out[i:] if i >= 0 else ""
-        if text in out:
+        if gui_visible():
             time.sleep(1)
             return
         time.sleep(0.5)
-    print(log())
-    sys.exit(f"timed out waiting for {text!r}")
+    fail("timed out waiting for the setup screen")
+
+
+def wait_log(text, timeout=120):
+    end = time.time() + timeout
+    while time.time() < end:
+        if text in log():
+            time.sleep(0.5)
+            return
+        time.sleep(0.5)
+    fail(f"timed out waiting for {text!r}")
 
 
 def keys(*names):
     for k in names:
         mon.sendall(f"sendkey {k}\n".encode())
-        time.sleep(0.35)
+        time.sleep(0.45)
 
 
-# First Setup run: breath, brightness 1, zone 1 = 00ff00, save.
-wait_for("L5pRgb Setup")
-keys("right", "down", "right", "down", "down", "down", "ret", "0", "0", "f", "f", "0", "0", "ret", "s")
-# Second Setup run: go to "Remove saved settings" (9 rows down), remove, exit.
-wait_for("L5pRgb Setup", after="\n==4")
-time.sleep(1)
-keys(*["down"] * 9, "ret")
-wait_for("Removed.")
+# Setup run 1: Effect -> Breath; Brightness -> Low; Speed 2 -> 3; Zone -> Zone 1; Colour row, Enter, retype the hex.
+wait_gui()
+keys("right", "down", "left", "down", "right", "down", "right", "down", "ret")
+keys(*["backspace"] * 6, "0", "0", "f", "f", "0", "0", "ret")
+keys("s")
+
+# Setup run 2: Remove saved (R), then quit (Esc).
+wait_log("==4")
+wait_gui()
+keys("r")
 keys("esc")
 
+wait_log("==end")
 try:
-    qemu.wait(timeout=90)
+    qemu.wait(timeout=60)
 except subprocess.TimeoutExpired:
     qemu.kill()
 
@@ -111,24 +147,26 @@ sections = dict(re.findall(r"^==(\w+)\r?\n(.*?)(?=^==|\Z)", out, re.S | re.M))
 
 
 def expect(sec, text, present=True):
-    body = sections.get(sec, "")
-    ok = (text in body) == present
+    ok = (text in sections.get(sec, "")) == present
     print(("ok  " if ok else "FAIL"), f"[{sec}]", ("has" if present else "lacks"), repr(text))
     return ok
 
 
+DEFAULT = "effect static brightness 2 speed 2 zones ffffff,ffffff,ffffff,ffffff"
+SAVED = "effect breath brightness 1 speed 3 zones 00ff00,ffffff,ffffff,ffffff"
 results = [
     expect("1", "0627:0001 if 00"),
-    expect("1", "effect static"),
-    expect("1", "Saved. These settings"),  # Setup runs inside section 1
+    expect("1", DEFAULT),
     expect("3", "using settings saved by L5pRgbSetup"),
-    expect("3", "effect breath"),
+    expect("3", SAVED),
     expect("4", "using settings saved", present=False),
-    expect("4", "effect static"),
-    expect("4", "Removed."),               # second Setup runs inside section 4
+    expect("4", DEFAULT),
     expect("5", "using settings saved", present=False),
+    expect("5", DEFAULT),
 ]
 print(("ok  " if "end" in sections else "FAIL"), "[end] shell script finished")
 results.append("end" in sections)
+if not all(results):
+    print(out)
 shutil.rmtree(tmp, ignore_errors=True)
 sys.exit(0 if all(results) else 1)

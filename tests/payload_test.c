@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 static int fails;
+static int L5pGetTheme (void) { return gCfg.Theme; }
 
 static void run (const CHAR16 *args, const UINT8 expect[33], const char *name)
 {
@@ -43,6 +44,14 @@ int main (void)
 
   UINT8 e8[33] = {0xCC,0x16,0x01,0x02,0x02, 0x11,0x22,0x33,0x11,0x22,0x33,0x11,0x22,0x33,0x11,0x22,0x33};
   run (L"speed=9 brightness=0 brightness=3 color=zz0000 color=112233 junk", e8, "bad values ignored");
+
+  L5pSetDefaults ();
+  L5pParseToken (L"theme=light", 11);
+  printf (L5pGetTheme () == 2 ? "ok   theme=light\n" : "FAIL theme=light\n"); fails += L5pGetTheme () != 2;
+  L5pParseToken (L"theme=dark", 10);
+  printf (L5pGetTheme () == 1 ? "ok   theme=dark\n" : "FAIL theme=dark\n"); fails += L5pGetTheme () != 1;
+  L5pParseToken (L"theme=bogus", 11);
+  printf (L5pGetTheme () == 1 ? "ok   theme bad value ignored\n" : "FAIL theme bad value\n"); fails += L5pGetTheme () != 1;
 
   return fails != 0;
 }

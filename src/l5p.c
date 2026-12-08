@@ -50,6 +50,7 @@ void L5pSetDefaults (void)
   gCfg.ExtraPid   = 0;
   gCfg.Retries    = 10;
   gCfg.UseNvram   = TRUE;
+  gCfg.Theme      = 0;
 }
 
 void L5pInit (EFI_SYSTEM_TABLE *SystemTable)
@@ -197,6 +198,9 @@ void L5pParseToken (const CHAR16 *tok, UINTN len)
     if (vlen == 4 && ParseHex (val, 4, &n)) gCfg.Vid = (UINT16)n;
   } else if (KeyIs (tok, eq, "retries")) {
     if (ParseDec (val, vlen, &n) && n <= 600) gCfg.Retries = n;
+  } else if (KeyIs (tok, eq, "theme")) {
+    if (KeyIs (val, vlen, "light")) gCfg.Theme = 2;
+    else if (KeyIs (val, vlen, "dark")) gCfg.Theme = 1;
   } else if (KeyIs (tok, eq, "nvram")) {
     if (KeyIs (val, vlen, "off") || KeyIs (val, vlen, "0") || KeyIs (val, vlen, "no")) gCfg.UseNvram = FALSE;
     else if (KeyIs (val, vlen, "on") || KeyIs (val, vlen, "1") || KeyIs (val, vlen, "yes")) gCfg.UseNvram = TRUE;
@@ -224,6 +228,19 @@ void L5pParseOptions (EFI_HANDLE ImageHandle)
       start = i + 1;
     }
   }
+}
+
+void L5pPrintSummary (void)
+{
+  char   num[2];
+  UINTN  z;
+  Print ("L5pRgb: effect "); Print (L5pEffectName (gCfg.Effect));
+  num[1] = 0;
+  num[0] = (char)('0' + gCfg.Brightness); Print (" brightness "); Print (num);
+  num[0] = (char)('0' + gCfg.Speed);      Print (" speed ");      Print (num);
+  Print (" zones ");
+  for (z = 0; z < 4; z++) { if (z) Print (","); PrintHex (L5pGetZone (z), 6); }
+  Print ("\n");
 }
 
 /* --------------------------------------------------------------------- */

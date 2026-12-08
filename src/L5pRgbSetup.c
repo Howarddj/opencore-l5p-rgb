@@ -1,147 +1,49 @@
 /*
- * L5pRgbSetup - keyboard-driven menu for the OpenCore boot picker
- * (Misc -> Tools) that edits the Legion/LOQ keyboard lighting with a live
- * preview and saves it to NVRAM, where L5pRgbDxe picks it up on every boot.
+ * L5pRgbSetup - graphical setup tool for the OpenCore boot picker (Misc -> Tools). Pick the effect and the colour of
+ * each keyboard zone with a live preview on the keys, then save to NVRAM, where L5pRgbDxe picks it up on every boot.
+ * Looks like Howarddj/opencore-partmgr: dark or light, rounded panels, DejaVu text, 2x on HiDPI screens.
  *
- * Optional Arguments (same syntax as the driver) set the starting values
- * when nothing has been saved yet, e.g. the driver's own Arguments string.
+ * Arguments (all optional, same syntax as the driver; they set the starting values when nothing is saved yet):
+ *   theme=dark|light   colour scheme (T switches it while running)
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "l5p.h"
+#include "gfx.h"
 
-/* --------------------------------------------------------------------- */
-/* screen helpers                                                        */
-/* --------------------------------------------------------------------- */
-#define ATTR_NORMAL   EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK)
-#define ATTR_TITLE    EFI_TEXT_ATTR (EFI_WHITE, EFI_BLACK)
-#define ATTR_DIM      EFI_TEXT_ATTR (EFI_DARKGRAY, EFI_BLACK)
-#define ATTR_SELECTED EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY)
-#define ATTR_GOOD     EFI_TEXT_ATTR (EFI_LIGHTGREEN, EFI_BLACK)
-#define ATTR_BAD      EFI_TEXT_ATTR (EFI_LIGHTRED, EFI_BLACK)
-#define ATTR_HINT     EFI_TEXT_ATTR (EFI_LIGHTCYAN, EFI_BLACK)
+#define S GS
 
-static EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *Out;
+enum { R_EFFECT, R_BRIGHT, R_SPEED, R_ZONE, R_COLOUR, R_COUNT };
 
-static void Attr (UINTN a) { Out->SetAttribute (Out, a); }
-static void At (UINTN col, UINTN row) { Out->SetCursorPosition (Out, col, row); }
+static const CHAR16 *mEffects[FX_COUNT] = { L"Static", L"Breath", L"Smooth", L"Wave left", L"Wave right", L"Off" };
+static const CHAR16 *mLevels[2]         = { L"Low", L"High" };
+static const CHAR16 *mSpeeds[4]         = { L"1", L"2", L"3", L"4" };
+static const CHAR16 *mZones[5]          = { L"All", L"Zone 1", L"Zone 2", L"Zone 3", L"Zone 4" };
+static const CHAR16 *mTitles[5]         = { L"All zones", L"Zone 1 (left)", L"Zone 2", L"Zone 3", L"Zone 4 (right)" };
+static const CHAR16 *mRowLabels[R_COUNT] = { L"Effect", L"Brightness", L"Speed", L"Zone", L"Colour" };
 
-static void Puts (const char *s)
-{
-  CHAR16 buf[96];
-  UINTN  i = 0;
-  while (*s) {
-    buf[i++] = (CHAR16)(UINT8)*s++;
-    if (i == 95) { buf[i] = 0; Out->OutputString (Out, buf); i = 0; }
-  }
-  buf[i] = 0;
-  Out->OutputString (Out, buf);
-}
-
-/* Print s padded with spaces to width w. */
-static void PutsPad (const char *s, UINTN w)
-{
-  char  buf[96];
-  UINTN i = 0;
-  while (s[i] && i < w && i < 95) { buf[i] = s[i]; i++; }
-  while (i < w && i < 95) buf[i++] = ' ';
-  buf[i] = 0;
-  Puts (buf);
-}
-
-static void ClearLine (UINTN row) { At (0, row); Attr (ATTR_NORMAL); PutsPad ("", 79); }
-
-static void HexStr (UINT32 v, int digits, char *out)
-{
-  int i;
-  for (i = digits - 1; i >= 0; i--) { out[i] = "0123456789abcdef"[v & 0xF]; v >>= 4; }
-  out[digits] = 0;
-}
-
-/* --------------------------------------------------------------------- */
-/* colours                                                               */
-/* --------------------------------------------------------------------- */
-static const struct { const char *Name; UINT32 Rgb; } mPresets[] = {
-  { "red",    0xFF0000 }, { "orange", 0xFF4000 }, { "yellow", 0xFFB000 },
-  { "green",  0x00FF00 }, { "cyan",   0x00FFFF }, { "blue",   0x0000FF },
-  { "purple", 0x8000FF }, { "pink",   0xFF00A0 }, { "white",  0xFFFFFF },
-  { "off",    0x000000 },
-};
-#define PRESET_COUNT (sizeof (mPresets) / sizeof (mPresets[0]))
-
-static int PresetIndex (UINT32 rgb)
-{
-  UINTN i;
-  for (i = 0; i < PRESET_COUNT; i++) if (mPresets[i].Rgb == rgb) return (int)i;
-  return -1;
-}
-
-static UINT32 NextPreset (UINT32 rgb, int dir)
-{
-  int i = PresetIndex (rgb);
-  if (i < 0) i = dir > 0 ? -1 : 0;
-  i = (i + dir + (int)PRESET_COUNT) % (int)PRESET_COUNT;
-  return mPresets[i].Rgb;
-}
-
-/* Closest of the 16 text-mode colours, for the swatch. */
-static UINTN NearestTextColour (UINT32 rgb)
-{
-  static const UINT32 pal[16] = {
-    0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
-    0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
-  };
-  UINTN  best = 15, i;
-  UINT64 bestD = (UINT64)-1;
-  int    r = (int)(rgb >> 16) & 0xFF, g = (int)(rgb >> 8) & 0xFF, b = (int)rgb & 0xFF;
-  for (i = 1; i < 16; i++) { /* skip black: invisible on black */
-    int    dr = r - (int)((pal[i] >> 16) & 0xFF), dg = g - (int)((pal[i] >> 8) & 0xFF), db = b - (int)(pal[i] & 0xFF);
-    UINT64 d  = (UINT64)(dr * dr + dg * dg + db * db);
-    if (d < bestD) { bestD = d; best = i; }
-  }
-  return best;
-}
-
-static void Swatch (UINT32 rgb)
-{
-  static CHAR16 block[] = { 0x2588, 0x2588, 0x2588, 0x2588, 0 };
-  if (rgb == 0) { Attr (ATTR_DIM); Puts ("off "); return; }
-  Attr (EFI_TEXT_ATTR (NearestTextColour (rgb), EFI_BLACK));
-  Out->OutputString (Out, block);
-}
-
-/* --------------------------------------------------------------------- */
-/* menu                                                                  */
-/* --------------------------------------------------------------------- */
-enum {
-  ROW_EFFECT, ROW_BRIGHTNESS, ROW_SPEED, ROW_ALL, ROW_Z1, ROW_Z2, ROW_Z3, ROW_Z4,
-  ROW_SAVE, ROW_REMOVE, ROW_QUIT, ROW_COUNT
+#define PAL_N 10
+static const UINT32 mPalette[PAL_N] = {
+  0xFF0000, 0xFF4000, 0xFFB000, 0x00FF00, 0x00FFFF, 0x0000FF, 0x8000FF, 0xFF00A0, 0xFFFFFF, 0x000000,
 };
 
-static const char *mRowLabels[ROW_COUNT] = {
-  "Effect", "Brightness", "Speed", "All zones",
-  "Zone 1 (left)", "Zone 2", "Zone 3", "Zone 4 (right)",
-  "Save and exit", "Remove saved settings", "Exit without saving",
-};
+static UINT32        mTheme;
+static UINTN         mRow, mZone;      /* focused row; colour target: 0 = all zones, 1..4 */
+static INTN          mPal;             /* palette entry matching the target colour, or -1 */
+static BOOLEAN       mFound, mSent, mHasSaved;
+static const CHAR16 *mMsg;
+static BOOLEAN       mMsgOk;
 
-#define MENU_TOP  4
-#define LABEL_COL 4
-#define VALUE_COL 28
-#define STATUS_ROW (MENU_TOP + ROW_COUNT + 6)
+/* --------------------------------------------------------------------- */
+/* state                                                                 */
+/* --------------------------------------------------------------------- */
+static BOOLEAN UsesColour (void) { return gCfg.Effect == FX_STATIC || gCfg.Effect == FX_BREATH; }
+static BOOLEAN UsesSpeed (void)  { return gCfg.Effect != FX_STATIC && gCfg.Effect != FX_OFF; }
 
-static UINTN   mSel;
-static BOOLEAN mFound;
-static BOOLEAN mSent;
-static BOOLEAN mHasSaved;
-
-static BOOLEAN UsesColours (void) { return gCfg.Effect == FX_STATIC || gCfg.Effect == FX_BREATH; }
-static BOOLEAN UsesSpeed (void)   { return gCfg.Effect != FX_STATIC && gCfg.Effect != FX_OFF; }
-
-static BOOLEAN RowEnabled (UINTN row)
+static BOOLEAN RowOn (UINTN r)
 {
-  if (row == ROW_SPEED) return UsesSpeed ();
-  if (row >= ROW_ALL && row <= ROW_Z4) return UsesColours ();
-  if (row == ROW_REMOVE) return mHasSaved;
+  if (r == R_SPEED) return UsesSpeed ();
+  if (r == R_ZONE || r == R_COLOUR) return UsesColour ();
   return TRUE;
 }
 
@@ -151,194 +53,338 @@ static BOOLEAN AllSame (void)
   return L5pGetZone (1) == c && L5pGetZone (2) == c && L5pGetZone (3) == c;
 }
 
-static void Status (UINTN attr, const char *msg)
+static UINT32 Target (void) { return L5pGetZone (mZone ? mZone - 1 : 0); }
+
+static void SetTarget (UINT32 c)
 {
-  ClearLine (STATUS_ROW);
-  At (2, STATUS_ROW);
-  Attr (attr);
-  Puts (msg);
+  UINTN z;
+  for (z = 0; z < 4; z++) if (mZone == 0 || mZone == z + 1) L5pSetZone (z, c);
 }
 
-static void DrawHeader (void)
+static void SyncPal (void)
 {
-  char buf[64], hex[5], vid[5];
-  At (2, 1); Attr (ATTR_TITLE); PutsPad ("L5pRgb Setup - Legion / LOQ keyboard lighting", 77);
-  At (2, 2);
-  if (mFound) {
-    Attr (mSent ? ATTR_GOOD : ATTR_BAD);
-    HexStr (gL5pLastPid, 4, hex);
-    HexStr (gCfg.Vid, 4, vid);
-    memcpy (buf, "Keyboard ", 9); memcpy (buf + 9, vid, 4); buf[13] = ':'; memcpy (buf + 14, hex, 4);
-    memcpy (buf + 18, mSent ? " - live preview on" : " - rejected report", 19);
-    PutsPad (buf, 40);
-  } else {
-    Attr (ATTR_BAD);
-    PutsPad ("No supported keyboard found - no preview", 40);
-  }
-  Attr (ATTR_DIM);
-  PutsPad (mHasSaved ? "Saved settings: yes" : "Saved settings: none", 37);
+  UINTN i;
+  mPal = -1;
+  if (mZone == 0 && !AllSame ()) return;
+  for (i = 0; i < PAL_N; i++) if (mPalette[i] == Target ()) mPal = (INTN)i;
 }
 
-static void DrawRow (UINTN row)
+static void Preview (void) { mSent = L5pApply (&mFound) > 0; }
+
+static void MoveRow (int dir)
 {
-  BOOLEAN sel = (row == mSel), en = RowEnabled (row);
-  char    hex[7], num[2];
-  UINTN   y = MENU_TOP + row + (row >= ROW_SAVE ? 1 : 0);
-
-  At (2, y);
-  Attr (sel ? ATTR_SELECTED : (en ? ATTR_NORMAL : ATTR_DIM));
-  Puts (sel ? "> " : "  ");
-  PutsPad (mRowLabels[row], VALUE_COL - LABEL_COL);
-
-  At (VALUE_COL, y);
-  Attr (en ? ATTR_NORMAL : ATTR_DIM);
-  switch (row) {
-    case ROW_EFFECT:
-      Puts ("< "); PutsPad (L5pEffectName (gCfg.Effect), 10); Puts (" >");
-      Attr (ATTR_DIM);
-      PutsPad (gCfg.Effect == FX_SMOOTH || gCfg.Effect == FX_WAVE_LEFT || gCfg.Effect == FX_WAVE_RIGHT
-               ? "  built-in rainbow" : "", 30);
-      break;
-    case ROW_BRIGHTNESS:
-    case ROW_SPEED:
-      num[0] = (char)('0' + (row == ROW_SPEED ? gCfg.Speed : gCfg.Brightness)); num[1] = 0;
-      Puts ("< "); Puts (num); Puts (" >");
-      Attr (ATTR_DIM);
-      PutsPad (row == ROW_SPEED ? (UsesSpeed () ? "  1-4" : "  not used by this effect") : "  1-2", 30);
-      break;
-    case ROW_ALL:
-      if (AllSame ()) {
-        int p = PresetIndex (L5pGetZone (0));
-        HexStr (L5pGetZone (0), 6, hex);
-        Puts ("< "); PutsPad (p >= 0 ? mPresets[p].Name : hex, 6); Puts (" > ");
-        if (en) Swatch (L5pGetZone (0)); else PutsPad ("", 4);
-      } else {
-        Puts ("< "); PutsPad ("mixed", 6); Puts (" >     ");
-      }
-      Attr (ATTR_NORMAL); PutsPad ("", 20);
-      break;
-    case ROW_Z1: case ROW_Z2: case ROW_Z3: case ROW_Z4: {
-      UINT32 c = L5pGetZone (row - ROW_Z1);
-      int    p = PresetIndex (c);
-      HexStr (c, 6, hex);
-      Puts ("< "); Puts (hex); Puts (" > ");
-      if (en) Swatch (c); else PutsPad ("", 4);
-      Attr (ATTR_DIM); Puts ("  "); PutsPad (p >= 0 ? mPresets[p].Name : "", 18);
-      break;
-    }
-    default:
-      PutsPad ("", 40);
-      break;
-  }
-}
-
-static void DrawHelp (void)
-{
-  UINTN y = MENU_TOP + ROW_COUNT + 2;
-  At (2, y);     Attr (ATTR_HINT); PutsPad ("Up/Down select   Left/Right change   Enter type a hex colour / choose", 77);
-  At (2, y + 1); Attr (ATTR_HINT); PutsPad ("S save and exit   Esc exit without saving", 77);
-  At (2, y + 2); Attr (ATTR_DIM);  PutsPad ("Smooth and wave use the keyboard's own rainbow, so zone colours are unused.", 77);
-}
-
-static void DrawAll (void)
-{
-  UINTN r;
-  DrawHeader ();
-  for (r = 0; r < ROW_COUNT; r++) DrawRow (r);
-  DrawHelp ();
-}
-
-static void Preview (void)
-{
-  UINTN sent = L5pApply (&mFound);
-  mSent = sent > 0;
-}
-
-static EFI_INPUT_KEY GetKey (void)
-{
-  EFI_INPUT_KEY key = { 0, 0 };
-  UINTN         idx;
-  for (;;) {
-    gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &idx);
-    if (!EFI_ERROR (gST->ConIn->ReadKeyStroke (gST->ConIn, &key))) return key;
-  }
-}
-
-/* Inline hex entry on the status line. Returns FALSE if cancelled. */
-static BOOLEAN AskHex (const char *prompt, UINT32 *rgb)
-{
-  CHAR16 buf[7];
-  UINTN  n = 0, i;
-  UINT32 v;
-
-  for (;;) {
-    char shown[7];
-    for (i = 0; i < 6; i++) shown[i] = i < n ? (char)buf[i] : '_';
-    shown[6] = 0;
-    ClearLine (STATUS_ROW);
-    At (2, STATUS_ROW); Attr (ATTR_HINT); Puts (prompt); Puts (" #");
-    Attr (ATTR_TITLE); Puts (shown);
-    Attr (ATTR_DIM); Puts ("   Enter OK, Esc cancel");
-
-    EFI_INPUT_KEY k = GetKey ();
-    if (k.ScanCode == SCAN_ESC) { ClearLine (STATUS_ROW); return FALSE; }
-    if (k.UnicodeChar == CHAR_BACKSPACE) { if (n) n--; continue; }
-    if (k.UnicodeChar == CHAR_CARRIAGE_RETURN) {
-      if (n != 6) continue;
-      v = 0;
-      for (i = 0; i < 6; i++) {
-        CHAR16 c = buf[i];
-        v = (v << 4) | (UINT32)(c <= L'9' ? c - L'0' : (c | 0x20) - L'a' + 10);
-      }
-      *rgb = v;
-      ClearLine (STATUS_ROW);
-      return TRUE;
-    }
-    if (n < 6 && ((k.UnicodeChar >= L'0' && k.UnicodeChar <= L'9') ||
-                  (k.UnicodeChar >= L'a' && k.UnicodeChar <= L'f') ||
-                  (k.UnicodeChar >= L'A' && k.UnicodeChar <= L'F'))) {
-      buf[n++] = k.UnicodeChar;
-    }
-  }
+  INTN r = (INTN)mRow;
+  do {
+    r += dir;
+    if (r < 0 || r >= R_COUNT) return;
+  } while (!RowOn ((UINTN)r));
+  mRow = (UINTN)r;
 }
 
 static void Change (int dir)
 {
-  UINTN z;
-  switch (mSel) {
-    case ROW_EFFECT:
-      gCfg.Effect = (UINT8)((gCfg.Effect + FX_COUNT + dir) % FX_COUNT);
+  INTN v;
+  switch (mRow) {
+    case R_EFFECT:
+      v = gCfg.Effect + dir;
+      if (v < 0 || v >= FX_COUNT) return;
+      gCfg.Effect = (UINT8)v;
       break;
-    case ROW_BRIGHTNESS:
-      gCfg.Brightness = gCfg.Brightness == 1 ? 2 : 1;
+    case R_BRIGHT:
+      v = gCfg.Brightness + dir;
+      if (v < 1 || v > 2) return;
+      gCfg.Brightness = (UINT8)v;
       break;
-    case ROW_SPEED:
-      gCfg.Speed = (UINT8)(((gCfg.Speed - 1 + 4 + dir) % 4) + 1);
+    case R_SPEED:
+      v = gCfg.Speed + dir;
+      if (v < 1 || v > 4) return;
+      gCfg.Speed = (UINT8)v;
       break;
-    case ROW_ALL: {
-      UINT32 c = NextPreset (AllSame () ? L5pGetZone (0) : 0x123456, dir);
-      for (z = 0; z < 4; z++) L5pSetZone (z, c);
-      break;
-    }
-    case ROW_Z1: case ROW_Z2: case ROW_Z3: case ROW_Z4:
-      L5pSetZone (mSel - ROW_Z1, NextPreset (L5pGetZone (mSel - ROW_Z1), dir));
+    case R_ZONE:
+      v = (INTN)mZone + dir;
+      if (v < 0 || v > 4) return;
+      mZone = (UINTN)v;
+      SyncPal ();
+      return;                      /* nothing to send: only the target changed */
+    case R_COLOUR:
+      v = mPal < 0 ? (dir > 0 ? 0 : PAL_N - 1) : mPal + dir;
+      if (v < 0 || v >= PAL_N) return;
+      SetTarget (mPalette[v]);
+      mPal = v;
       break;
     default:
       return;
   }
   Preview ();
-  DrawAll ();
 }
 
-static void MoveSel (int dir)
+/* --------------------------------------------------------------------- */
+/* small string helpers                                                  */
+/* --------------------------------------------------------------------- */
+static void HexW (UINT32 v, int digits, CHAR16 *out)
 {
-  UINTN old = mSel, tries;
-  for (tries = 0; tries < ROW_COUNT; tries++) {
-    mSel = (mSel + ROW_COUNT + (UINTN)(INT64)dir) % ROW_COUNT;
-    if (RowEnabled (mSel)) break;
+  int i;
+  for (i = 0; i < digits; i++) out[digits - 1 - i] = L"0123456789abcdef"[(v >> (4 * i)) & 15];
+  out[digits] = 0;
+}
+
+static void Append (CHAR16 *d, const CHAR16 *s)
+{
+  while (*d) d++;
+  while ((*d++ = *s++) != 0);
+}
+
+static void RgbStr (UINT32 rgb, CHAR16 *out)   /* "#rrggbb" */
+{
+  out[0] = L'#';
+  HexW (rgb, 6, out + 1);
+}
+
+/* --------------------------------------------------------------------- */
+/* widgets                                                               */
+/* --------------------------------------------------------------------- */
+static INTN BtnW (const CHAR16 *l, BOOLEAN icon) { return GTextW (GFR, l) + 28 * S + (icon ? GICON + 7 * S : 0); }
+
+static void Button (INTN x, INTN y, INTN w, INTN h, const CHAR16 *label, BOOLEAN on, BOOLEAN primary, INTN icon)
+{
+  UINT32 bg = !on ? GP.panel : primary ? GP.accent : GP.panel2;
+  UINT32 fg = !on ? GP.dis : primary ? 0xFFFFFF : GP.text;
+  GRound (x, y, w, h, 7 * S, bg);
+  if (icon >= 0) {
+    INTN cx = x + (w - (GICON + 7 * S + GTextW (GFR, label))) / 2;
+    GIcon (cx, y + (h - GICON) / 2, (UINTN)icon, fg);
+    GText (cx + GICON + 7 * S, y + (h - GFR->height) / 2, GFR, label, fg, 0);
+  } else {
+    GTextC (x + w / 2, y + (h - GFR->height) / 2, GFR, label, fg);
   }
-  DrawRow (old);
-  DrawRow (mSel);
+}
+
+static void Pill (INTN x, INTN y, INTN w, INTN h, const CHAR16 *t, BOOLEAN sel, BOOLEAN en)
+{
+  UINT32 bg = sel ? (en ? GP.accent : GP.line) : GP.panel2;
+  UINT32 fg = !en ? GP.dis : sel ? 0xFFFFFF : GP.text;
+  GRound (x, y, w, h, h / 2, bg);
+  GTextC (x + w / 2, y + (h - GFR->height) / 2, GFR, t, fg);
+}
+
+static void Pills (INTN x, INTN y, const CHAR16 **items, UINTN n, UINTN sel, BOOLEAN en)
+{
+  INTN  h = GFR->height + 12 * S;
+  UINTN i;
+  for (i = 0; i < n; i++) {
+    INTN w = GTextW (GFR, items[i]) + 28 * S;
+    Pill (x, y, w, h, items[i], i == sel, en);
+    x += w + 8 * S;
+  }
+}
+
+/* --------------------------------------------------------------------- */
+/* the screen                                                            */
+/* --------------------------------------------------------------------- */
+static void Draw (void)
+{
+  INTN   lh = GFR->height, m = 18 * S;
+  INTN   cw = GW - 2 * m, cx, y, x, i;
+  INTN   hh = lh + 10 * S, sh = lh + 14 * S, bh = 56 * S, rh = lh + 20 * S, tb = lh + 16 * S, pad = 18 * S;
+  INTN   panelH, total, ptop, ix, iw, gap = 10 * S, bw, ph = lh + 12 * S;
+  BOOLEAN rainbow = gCfg.Effect == FX_SMOOTH || gCfg.Effect == FX_WAVE_LEFT || gCfg.Effect == FX_WAVE_RIGHT;
+  CHAR16 t[64], hex[16];
+  UINTN  z, r;
+
+  if (cw > 900 * S) cw = 900 * S;
+  cx = (GW - cw) / 2;
+  panelH = 18 * S + bh + 8 * S + lh + 14 * S + S + 6 * S + R_COUNT * rh + 8 * S;
+  total  = hh + 16 * S + sh + 14 * S + panelH + 14 * S + tb + 12 * S + lh + 14 * S + lh;
+  y = (GH - total) / 2;
+  if (y < m) y = m;
+
+  GClear (GP.bg);
+
+  /* title and header buttons */
+  GIcon (cx, y + (hh - GICON) / 2, IC_KBD, GP.accent);
+  x = cx + GICON + 8 * S;
+  x += GText (x, y + (hh - lh) / 2, GFB, L"Keyboard RGB", GP.text, 0) + 10 * S;
+  GText (x, y + (hh - lh) / 2, GFR, L"OpenCore tool", GP.dim, 0);
+  {
+    INTN wq = BtnW (L"Quit", TRUE), wt = BtnW (L"Theme", TRUE);
+    Button (cx + cw - wq, y, wq, hh, L"Quit", TRUE, FALSE, IC_QUIT);
+    Button (cx + cw - wq - 8 * S - wt, y, wt, hh, L"Theme", TRUE, FALSE, IC_THEME);
+  }
+  y += hh + 16 * S;
+
+  /* keyboard status */
+  if (!mFound) {
+    t[0] = 0; Append (t, L"No supported keyboard found - no live preview");
+  } else if (!mSent) {
+    t[0] = 0; Append (t, L"Keyboard found, but it rejected the report");
+  } else {
+    t[0] = 0; Append (t, L"Keyboard ");
+    HexW (gCfg.Vid, 4, hex); Append (t, hex); Append (t, L":");
+    HexW (gL5pLastPid, 4, hex); Append (t, hex); Append (t, L" - live preview");
+  }
+  {
+    INTN w = GTextW (GFR, t) + 38 * S + GICON;
+    GRound (cx, y, w, sh, sh / 2, GP.panel);
+    GIcon (cx + 14 * S, y + (sh - GICON) / 2, mFound && mSent ? IC_OK : IC_WARN, mFound && mSent ? GP.green : GP.red);
+    GText (cx + 20 * S + GICON, y + (sh - lh) / 2, GFR, t, GP.text, 0);
+    GTextR (cx + cw, y + (sh - lh) / 2, GFR, mHasSaved ? L"Saved settings: yes" : L"Saved settings: none", GP.dim);
+  }
+  y += sh + 14 * S;
+
+  /* panel: the four zones, then the controls */
+  ptop = y;
+  GRound (cx, ptop, cw, panelH, 10 * S, GP.panel);
+  ix = cx + pad;
+  iw = cw - 2 * pad;
+  bw = (iw - 3 * gap) / 4;
+  y  = ptop + 18 * S;
+  for (z = 0; z < 4; z++) {
+    INTN   bx = ix + (INTN)z * (bw + gap);
+    UINT32 c  = L5pGetZone (z);
+    if (UsesColour () && (mZone == 0 || mZone == z + 1)) {   /* ring round the zones being edited */
+      GRound (bx - 3 * S, y - 3 * S, bw + 6 * S, bh + 6 * S, 13 * S, GP.accent);
+      GRound (bx - S, y - S, bw + 2 * S, bh + 2 * S, 11 * S, GP.panel);
+    }
+    if (rainbow) {
+      GGradient (ix, iw);
+      GRound (bx, y, bw, bh, 10 * S, 0);
+      GGradientOff ();
+    } else if (gCfg.Effect == FX_OFF) {
+      GRound (bx, y, bw, bh, 10 * S, GP.panel2);
+      GTextC (bx + bw / 2, y + (bh - lh) / 2, GFR, L"off", GP.dim);
+    } else {
+      UINT32 lum = (((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114) / 1000;
+      RgbStr (c, hex);
+      GRound (bx, y, bw, bh, 10 * S, c);
+      GTextC (bx + bw / 2, y + (bh - lh) / 2, GFR, hex, lum > 140 ? 0x101010 : 0xFFFFFF);
+    }
+    hex[0] = (CHAR16)(L'1' + z); hex[1] = 0;
+    GTextC (bx + bw / 2, y + bh + 8 * S, GFR, hex, GP.dim);
+  }
+  y += bh + 8 * S + lh + 14 * S;
+  GFill (ix, y, iw, S, GP.line);
+  y += S + 6 * S;
+
+  for (r = 0; r < R_COUNT; r++, y += rh) {
+    BOOLEAN on = RowOn (r), foc = mRow == r;
+    INTN    cx0 = cx + 20 * S + 120 * S, py = y + (rh - ph) / 2;
+    if (foc) GRound (cx + 6 * S, y, cw - 12 * S, rh, 8 * S, GP.selrow);
+    GText (cx + 20 * S, y + (rh - lh) / 2, GFR, mRowLabels[r], !on ? GP.dis : foc ? GP.text : GP.dim, 0);
+    switch (r) {
+      case R_EFFECT: Pills (cx0, py, mEffects, FX_COUNT, gCfg.Effect, TRUE); break;
+      case R_BRIGHT: Pills (cx0, py, mLevels, 2, (UINTN)gCfg.Brightness - 1, TRUE); break;
+      case R_SPEED:  Pills (cx0, py, mSpeeds, 4, (UINTN)gCfg.Speed - 1, on); break;
+      case R_ZONE:   Pills (cx0, py, mZones, 5, mZone, on); break;
+      case R_COLOUR: {
+        INTN sw = 26 * S, sx = cx0, sy = y + (rh - sw) / 2;
+        for (i = 0; i < PAL_N; i++, sx += sw + 10 * S) {
+          UINT32 c = mPalette[i];
+          if (on && i == mPal) {                       /* ring round the current colour */
+            GRound (sx - 4 * S, sy - 4 * S, sw + 8 * S, sw + 8 * S, 11 * S, GP.text);
+            GRound (sx - 2 * S, sy - 2 * S, sw + 4 * S, sw + 4 * S, 9 * S, foc ? GP.selrow : GP.panel);
+          }
+          if (c == 0) {
+            GRound (sx, sy, sw, sw, 7 * S, GP.line);
+            GRound (sx + S, sy + S, sw - 2 * S, sw - 2 * S, 6 * S, on ? 0x000000 : GP.panel2);
+          } else {
+            if (c == 0xFFFFFF) {                 /* keep white visible on the light panel */
+              GRound (sx, sy, sw, sw, 7 * S, GP.line);
+              GRound (sx + S, sy + S, sw - 2 * S, sw - 2 * S, 6 * S, on ? c : GMix (c, GP.panel, 70));
+            } else
+            GRound (sx, sy, sw, sw, 7 * S, on ? c : GMix (c, GP.panel, 70));
+          }
+        }
+        if (mZone == 0 && !AllSame ()) { hex[0] = 0; Append (hex, L"Mixed"); } else RgbStr (Target (), hex);
+        sx += 4 * S;
+        Pill (sx, py, GTextW (GFR, hex) + 28 * S, ph, hex, FALSE, on);
+        break;
+      }
+    }
+  }
+  y = ptop + panelH + 14 * S;
+
+  /* toolbar */
+  {
+    INTN wr = BtnW (L"Remove saved", TRUE), ws = BtnW (L"Save", TRUE);
+    Button (cx, y, wr, tb, L"Remove saved", mHasSaved, FALSE, IC_REMOVE);
+    Button (cx + cw - ws, y, ws, tb, L"Save", TRUE, TRUE, IC_SAVE);
+  }
+  y += tb + 12 * S;
+
+  if (mMsg) {
+    GIcon (cx, y + (lh - GICON) / 2, mMsgOk ? IC_OK : IC_WARN, mMsgOk ? GP.green : GP.red);
+    GText (cx + GICON + 8 * S, y, GFR, mMsg, mMsgOk ? GP.green : GP.red, cw - GICON - 8 * S);
+  }
+  y += lh + 14 * S;
+  GText (cx, y, GFR, L"Up/Down select   Left/Right change   Enter type hex   S save   R remove saved   T theme   Esc quit",
+         GP.dim, cw);
+}
+
+static EFI_INPUT_KEY GetKey (void)
+{
+  EFI_INPUT_KEY k = { 0, 0 };
+  UINTN         idx;
+  for (;;) {
+    gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &idx);
+    if (!EFI_ERROR (gST->ConIn->ReadKeyStroke (gST->ConIn, &k))) return k;
+  }
+}
+
+/* Hex colour entry in a card over the dimmed screen. Returns FALSE if cancelled. */
+static BOOLEAN AskHex (UINT32 *rgb)
+{
+  CHAR16 buf[8];
+  UINTN  n = 6, i;
+  UINT32 cur = Target ();
+
+  HexW (cur, 6, buf);
+  for (;;) {
+    INTN    lh = GFR->height, cw = 520 * S, pad = 22 * S, fh = lh + 14 * S, bh = lh + 16 * S;
+    INTN    ch = pad + GFB->height + 8 * S + lh + 14 * S + fh + 20 * S + bh + pad;
+    INTN    x = (GW - cw) / 2, y = (GH - ch) / 2, yy = y + pad, fw = cw - 2 * pad;
+    INTN    wo = BtnW (L"OK", FALSE), wc = BtnW (L"Cancel", FALSE), tw;
+    BOOLEAN ok = n == 6;
+    UINT32  v = 0;
+    EFI_INPUT_KEY k;
+
+    for (i = 0; ok && i < 6; i++) v = (v << 4) | (UINT32)(buf[i] <= L'9' ? buf[i] - L'0' : (buf[i] | 0x20) - L'a' + 10);
+
+    Draw ();
+    GDim ();
+    GRound (x + 4 * S, y + 6 * S, cw, ch, 14 * S, GP.shadow);
+    GRound (x, y, cw, ch, 14 * S, GP.panel);
+    GIcon (x + pad, yy + (GFB->height - GICON) / 2, IC_INFO, GP.accent);
+    GText (x + pad + GICON + 10 * S, yy, GFB, mTitles[mZone], GP.text, fw - GICON - 10 * S);
+    yy += GFB->height + 8 * S;
+    GText (x + pad, yy, GFR, L"Six hex digits, for example ff4000.", GP.dim, fw);
+    yy += lh + 14 * S;
+    GRound (x + pad, yy, fw, fh, 6 * S, GP.field);
+    GFrame (x + pad, yy, fw, fh, S, GP.accent);
+    tw = GText (x + pad + 10 * S, yy + 7 * S, GFR, L"#", GP.dim, 0);
+    tw += GText (x + pad + 10 * S + tw, yy + 7 * S, GFR, buf, GP.text, 0);
+    GFill (x + pad + 12 * S + tw, yy + 6 * S, 2 * S, lh + 2 * S, GP.accent);
+    if (ok) GRound (x + pad + fw - 8 * S - (fh - 10 * S), yy + 5 * S, fh - 10 * S, fh - 10 * S, 5 * S, v);
+    yy += fh + 20 * S;
+    {
+      INTN bx = x + cw - pad - wo;
+      GRound (bx, yy, wo, bh, 7 * S, ok ? GP.accent : GP.panel2);
+      GTextC (bx + wo / 2, yy + (bh - lh) / 2, GFR, L"OK", ok ? 0xFFFFFF : GP.dis);
+      bx -= 10 * S + wc;
+      GRound (bx, yy, wc, bh, 7 * S, GP.panel2);
+      GTextC (bx + wc / 2, yy + (bh - lh) / 2, GFR, L"Cancel", GP.text);
+    }
+    GPresent ();
+
+    k = GetKey ();
+    if (k.ScanCode == SCAN_ESC) return FALSE;
+    if (k.UnicodeChar == CHAR_CARRIAGE_RETURN) { if (ok) { *rgb = v; return TRUE; } continue; }
+    if (k.UnicodeChar == CHAR_BACKSPACE) { if (n) buf[--n] = 0; continue; }
+    if (n < 6 && ((k.UnicodeChar >= L'0' && k.UnicodeChar <= L'9') || (k.UnicodeChar >= L'a' && k.UnicodeChar <= L'f') ||
+                  (k.UnicodeChar >= L'A' && k.UnicodeChar <= L'F'))) {
+      buf[n++] = k.UnicodeChar;
+      buf[n]   = 0;
+    }
+  }
 }
 
 EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
@@ -348,88 +394,84 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
 
   L5pInit (SystemTable);
   L5pParseOptions (ImageHandle);
-  gVerbose  = FALSE;               /* never let debug text scribble over the menu */
+  gVerbose  = FALSE;               /* never let debug text scribble over the screen */
   mHasSaved = L5pLoadNvram ();
   memcpy (&original, &gCfg, sizeof (original));
+  mTheme = gCfg.Theme ? gCfg.Theme : THEME_DARK;
 
-  Out = gST->ConOut;
-  if (gST->ConIn != NULL) gST->ConIn->Reset (gST->ConIn, FALSE);
-  Attr (ATTR_NORMAL);
-  Out->ClearScreen (Out);
-  Out->EnableCursor (Out, FALSE);
-
-  {
-    UINTN sent = L5pApplyWithRetry (&mFound, 5);
-    mSent = sent > 0;
+  if (!GInit (mTheme)) {
+    EFI_INPUT_KEY k;
+    gST->ConOut->OutputString (gST->ConOut, L"L5pRgbSetup needs a graphics screen of at least 800x560.\r\n");
+    gST->ConOut->OutputString (gST->ConOut, L"Use the driver's Arguments in config.plist instead. Press any key.\r\n");
+    k = GetKey ();
+    (void)k;
+    return EFI_SUCCESS;
   }
-  mSel = ROW_EFFECT;
-  DrawAll ();
+  if (gST->ConIn != NULL) gST->ConIn->Reset (gST->ConIn, FALSE);
+
+  mSent = L5pApplyWithRetry (&mFound, 5) > 0;
+  SyncPal ();
 
   while (running) {
-    EFI_INPUT_KEY k = GetKey ();
+    EFI_INPUT_KEY k;
+    Draw ();
+    GPresent ();
+    k = GetKey ();
+    mMsg = NULL;
 
-    if (k.ScanCode == SCAN_UP)         MoveSel (-1);
-    else if (k.ScanCode == SCAN_DOWN)  MoveSel (1);
-    else if (k.ScanCode == SCAN_LEFT)  Change (-1);
+    if (k.ScanCode == SCAN_UP) MoveRow (-1);
+    else if (k.ScanCode == SCAN_DOWN || k.UnicodeChar == 9) MoveRow (1);
+    else if (k.ScanCode == SCAN_LEFT) Change (-1);
     else if (k.ScanCode == SCAN_RIGHT) Change (1);
-    else if (k.ScanCode == SCAN_ESC)   { mSel = ROW_QUIT; k.UnicodeChar = CHAR_CARRIAGE_RETURN; }
-    else if (k.UnicodeChar == L's' || k.UnicodeChar == L'S') { mSel = ROW_SAVE; k.UnicodeChar = CHAR_CARRIAGE_RETURN; }
-
-    if (k.UnicodeChar != CHAR_CARRIAGE_RETURN) continue;
-
-    switch (mSel) {
-      case ROW_ALL: case ROW_Z1: case ROW_Z2: case ROW_Z3: case ROW_Z4: {
-        UINT32 c = mSel == ROW_ALL ? L5pGetZone (0) : L5pGetZone (mSel - ROW_Z1);
-        if (AskHex (mSel == ROW_ALL ? "All zones" : mRowLabels[mSel], &c)) {
-          if (mSel == ROW_ALL) { L5pSetZone (0, c); L5pSetZone (1, c); L5pSetZone (2, c); L5pSetZone (3, c); }
-          else L5pSetZone (mSel - ROW_Z1, c);
-          Preview ();
-        }
-        DrawAll ();
-        break;
+    else if (k.ScanCode == SCAN_ESC || k.UnicodeChar == L'q' || k.UnicodeChar == L'Q') {
+      BOOLEAN f;
+      memcpy (&gCfg, &original, sizeof (gCfg));    /* put the keyboard back how it boots */
+      L5pApply (&f);
+      running = FALSE;
+    } else if (k.UnicodeChar == L't' || k.UnicodeChar == L'T') {
+      mTheme = mTheme == THEME_DARK ? THEME_LIGHT : THEME_DARK;
+      GTheme (mTheme);
+    } else if (k.UnicodeChar == CHAR_CARRIAGE_RETURN) {
+      UINT32 c;
+      if (mRow == R_COLOUR && UsesColour () && AskHex (&c)) {
+        SetTarget (c);
+        SyncPal ();
+        Preview ();
       }
-      case ROW_EFFECT: case ROW_BRIGHTNESS: case ROW_SPEED:
-        Change (1);
-        break;
-      case ROW_SAVE: {
-        EFI_STATUS st = L5pSaveNvram ();
-        if (EFI_ERROR (st)) {
-          char msg[64], hex[17];
-          HexStr ((UINT32)(st & 0xFF), 2, hex);
-          memcpy (msg, "Saving to NVRAM failed (error 0x", 32); memcpy (msg + 32, hex, 2);
-          memcpy (msg + 34, ") - is WriteFlash on?", 22);
-          Status (ATTR_BAD, msg);
-          break;
-        }
-        Status (ATTR_GOOD, "Saved. These settings will be used on every boot.");
+    } else if (k.UnicodeChar == L's' || k.UnicodeChar == L'S') {
+      if (EFI_ERROR (L5pSaveNvram ())) {
+        mMsg   = L"Saving to NVRAM failed. Is NVRAM > WriteFlash on in config.plist?";
+        mMsgOk = FALSE;
+      } else {
+        mHasSaved = TRUE;
+        mMsg      = L"Saved. These settings are used on every boot.";
+        mMsgOk    = TRUE;
+        Draw ();
+        GPresent ();
         gBS->Stall (1200000);
         running = FALSE;
-        break;
       }
-      case ROW_REMOVE:
-        if (!mHasSaved) break;
-        if (EFI_ERROR (L5pDeleteNvram ())) { Status (ATTR_BAD, "Could not remove the saved settings."); break; }
-        mHasSaved = FALSE;
-        /* back to defaults + this tool's Arguments, i.e. what the driver falls back to */
-        L5pSetDefaults ();
-        L5pParseOptions (ImageHandle);
-        gVerbose = FALSE;
-        memcpy (&original, &gCfg, sizeof (original));
-        Preview ();
-        mSel = ROW_EFFECT;
-        DrawAll ();
-        Status (ATTR_GOOD, "Removed. The driver's config.plist Arguments apply from the next boot.");
-        break;
-      case ROW_QUIT:
-        memcpy (&gCfg, &original, sizeof (gCfg));
-        { BOOLEAN f; L5pApply (&f); }  /* put the keyboard back how it boots */
-        running = FALSE;
-        break;
+    } else if (k.UnicodeChar == L'r' || k.UnicodeChar == L'R') {
+      if (mHasSaved) {
+        if (EFI_ERROR (L5pDeleteNvram ())) {
+          mMsg   = L"Could not remove the saved settings.";
+          mMsgOk = FALSE;
+        } else {
+          mHasSaved = FALSE;
+          L5pSetDefaults ();           /* back to what the driver uses without them */
+          L5pParseOptions (ImageHandle);
+          gVerbose = FALSE;
+          memcpy (&original, &gCfg, sizeof (original));
+          Preview ();
+          SyncPal ();
+          mRow   = R_EFFECT;
+          mMsg   = L"Removed. The driver's config.plist Arguments apply from the next boot.";
+          mMsgOk = TRUE;
+        }
+      }
     }
   }
 
-  Attr (ATTR_NORMAL);
-  Out->ClearScreen (Out);
-  Out->EnableCursor (Out, TRUE);
+  GDone ();
   return EFI_SUCCESS;
 }

@@ -19,6 +19,7 @@
  *   vid=XXXX                            vendor ID to match (default 048d; testing)
  *   retries=N                           100 ms retries waiting for USB (default 10)
  *   verbose                             print what happens to the console
+ *   theme=dark|light                    (setup tool only)
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -35,7 +36,7 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
 
   if (gCfg.UseNvram && L5pLoadNvram ()) Print ("L5pRgb: using settings saved by L5pRgbSetup\n");
 
-  Print ("L5pRgb: effect "); Print (L5pEffectName (gCfg.Effect)); Print ("\n");
+  L5pPrintSummary ();
 
   sent = L5pApplyWithRetry (&found, gCfg.Retries);
 

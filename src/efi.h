@@ -124,7 +124,7 @@ typedef struct {
   VOID *AllocatePages;
   VOID *FreePages;
   VOID *GetMemoryMap;
-  VOID *AllocatePool;
+  EFI_STATUS (EFIAPI *AllocatePool)(UINTN PoolType, UINTN Size, VOID **Buffer);
   EFI_STATUS (EFIAPI *FreePool)(VOID *Buffer);
   VOID *CreateEvent;
   VOID *SetTimer;
@@ -158,6 +158,7 @@ typedef struct {
   VOID *ProtocolsPerHandle;
   EFI_STATUS (EFIAPI *LocateHandleBuffer)(EFI_LOCATE_SEARCH_TYPE SearchType, EFI_GUID *Protocol,
                                           VOID *SearchKey, UINTN *NoHandles, EFI_HANDLE **Buffer);
+  EFI_STATUS (EFIAPI *LocateProtocol)(EFI_GUID *Protocol, VOID *Registration, VOID **Interface);
   /* remaining members unused */
 } EFI_BOOT_SERVICES;
 
@@ -259,6 +260,41 @@ struct _EFI_USB_IO_PROTOCOL {
   VOID *UsbGetStringDescriptor;
   VOID *UsbGetSupportedLanguages;
   VOID *UsbPortReset;
+};
+
+
+/* ---- Graphics output (GOP) ---- */
+#define EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID \
+  { 0x9042a9de, 0x23dc, 0x4a38, { 0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a } }
+
+#define EfiBootServicesData  4
+#define EfiBltBufferToVideo  2
+
+typedef struct { UINT32 Red, Green, Blue, Reserved; } EFI_PIXEL_BITMASK;
+typedef struct {
+  UINT32            Version;
+  UINT32            HorizontalResolution;
+  UINT32            VerticalResolution;
+  UINT32            PixelFormat;
+  EFI_PIXEL_BITMASK PixelInformation;
+  UINT32            PixelsPerScanLine;
+} EFI_GRAPHICS_OUTPUT_MODE_INFORMATION;
+typedef struct {
+  UINT32                                MaxMode;
+  UINT32                                Mode;
+  EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *Info;
+  UINTN                                 SizeOfInfo;
+  UINT64                                FrameBufferBase;
+  UINTN                                 FrameBufferSize;
+} EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE;
+typedef struct _EFI_GRAPHICS_OUTPUT_PROTOCOL EFI_GRAPHICS_OUTPUT_PROTOCOL;
+struct _EFI_GRAPHICS_OUTPUT_PROTOCOL {
+  VOID *QueryMode;
+  VOID *SetMode;
+  EFI_STATUS (EFIAPI *Blt)(EFI_GRAPHICS_OUTPUT_PROTOCOL *This, VOID *BltBuffer, UINT32 BltOperation,
+                           UINTN SourceX, UINTN SourceY, UINTN DestinationX, UINTN DestinationY,
+                           UINTN Width, UINTN Height, UINTN Delta);
+  EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode;
 };
 
 #endif
