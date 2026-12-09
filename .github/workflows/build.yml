@@ -28,6 +28,12 @@ jobs:
       - name: QEMU + OVMF test (driver, setup menu, NVRAM)
         run: make qemu-test
 
+      - name: QEMU mouse test (OpenCore UsbMouseDxe)
+        run: |
+          V=1.0.8
+          curl -fsSL --retry 3 -o oc.zip https://github.com/acidanthera/OpenCorePkg/releases/download/$V/OpenCore-$V-RELEASE.zip
+          make qemu-mouse-test OC_ZIP=oc.zip
+
       - uses: actions/upload-artifact@v4
         with:
           name: L5pRgb

@@ -43,7 +43,12 @@ test:
 qemu-test: all
 	python3 tests/qemu_test.py build $(OVMF_CODE) $(OVMF_VARS)
 
+# Clicks through the setup screen with a USB mouse; needs OpenCore's UsbMouseDxe.efi from a release zip:
+#   make qemu-mouse-test OC_ZIP=OpenCore-1.0.8-RELEASE.zip
+qemu-mouse-test: all
+	python3 tests/qemu_mouse_test.py build $(OC_ZIP) $(OVMF_CODE) $(OVMF_VARS)
+
 clean:
 	rm -rf build
 
-.PHONY: all app test qemu-test clean
+.PHONY: all app test qemu-test qemu-mouse-test clean

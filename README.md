@@ -93,7 +93,13 @@ Choose **Keyboard RGB** in the boot picker. If `Auxiliary` is `true`, press Spac
 | T | Switch between dark and light |
 | Esc / Q | Exit without saving (the keyboard goes back to how it boots) |
 
-The four blocks at the top show each zone's colour. The zone you are editing has a blue ring. There is no mouse support yet.
+The four blocks at the top show each zone's colour. The zone you are editing has a blue ring.
+
+### Mouse and trackpad
+
+Everything on the screen is clickable: the pills, the colour swatches, the hex box, the four zone blocks (click one to edit just that zone, click it again for all zones), the profile pills and the buttons. The hex and profile-name boxes still need the keyboard.
+
+The setup screen uses whatever pointer the firmware offers, and the bottom right of the screen says which one it has seen ("Pointer: mouse/trackpad", or "none detected" until you move it). Many firmwares offer none. OpenCore ships `UsbMouseDxe.efi` and `Ps2MouseDxe.efi`: add them to `UEFI → Drivers` if the pointer doesn't work. Trackpads on the I2C bus (common in recent laptops) usually have no UEFI driver at all, so use the keyboard there, or a USB mouse.
 
 **Remove saved** (R) deletes the NVRAM entry, so the driver goes back to its config.plist `Arguments` from the next boot. Resetting NVRAM in the picker clears it too.
 
@@ -172,9 +178,10 @@ make            # build/L5pRgbDxe.efi    OpenCore driver
                 # build/L5pRgbApp.efi    driver code as a UEFI Shell app, for testing
 make test       # host unit test of argument parsing + report bytes
 make qemu-test  # boots OVMF in QEMU and drives the driver + setup screen (needs qemu-system-x86, edk2-ovmf)
+make qemu-mouse-test OC_ZIP=OpenCore-1.0.8-RELEASE.zip   # the same screen, clicked with a USB mouse
 ```
 
-You don't need EDK2. `src/efi.h` contains the few UEFI definitions the code uses, and `src/l5p.c` holds the parts shared by the driver and the setup screen, and `src/profiles.c` the profile files. `src/gfx.c` is a small software renderer for it, using DejaVu Sans (see `fonts/LICENSE-DejaVu`); `tools/mkfont.py` and `tools/mkicons.py` regenerate the font and icon data. On every push, CI runs both tests. The QEMU test presses keys in the setup screen, saves to NVRAM and as a profile, checks that the driver reads both, then removes them again. Whenever a `v*` tag is pushed, CI attaches all three `.efi` files to a release.
+You don't need EDK2. `src/efi.h` contains the few UEFI definitions the code uses, and `src/l5p.c` holds the parts shared by the driver and the setup screen, and `src/profiles.c` the profile files. `src/gfx.c` is a small software renderer for it, using DejaVu Sans (see `fonts/LICENSE-DejaVu`); `tools/mkfont.py` and `tools/mkicons.py` regenerate the font and icon data. On every push, CI runs these tests, including the mouse one (it downloads OpenCore's `UsbMouseDxe.efi` for QEMU's USB mouse). The QEMU test presses keys in the setup screen, saves to NVRAM and as a profile, checks that the driver reads both, then removes them again. Whenever a `v*` tag is pushed, CI attaches all three `.efi` files to a release.
 
 On Arch, OVMF is in `/usr/share/edk2/x64/`, so run `make qemu-test OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd`.
 

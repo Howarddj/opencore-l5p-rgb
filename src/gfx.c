@@ -16,6 +16,18 @@ static UINT32 *Fb;                 /* back buffer, 0x00RRGGBB */
 static BOOLEAN GradOn;
 static INTN    GradX0, GradW = 1;
 
+static EFI_SIMPLE_POINTER_PROTOCOL   *Sp;
+static EFI_ABSOLUTE_POINTER_PROTOCOL *Ap;
+static INTN    Mx = -1, My = -1;     /* cursor position, -1 while there is no pointer */
+static BOOLEAN Btn;
+static BOOLEAN Reported;
+static UINT8   Seen;                 /* 0 = no pointer input yet, 1 = relative (mouse, trackpad), 2 = absolute (touch) */
+
+#define MAX_HITS 96
+typedef struct { INTN x, y, w, h; UINT16 scan; CHAR16 ch; } HIT;
+static HIT   Hits[MAX_HITS];
+static UINTN NHits;
+
 static const PAL Dark  = { 0x1C1C1E, 0x2C2C2E, 0x3A3A3C, 0x48484A, 0xF2F2F7, 0x98989D, 0x5C5C60, 0x0A84FF, 0x15406E, 0xFF453A, 0x32D74B, 0x0A0A0B, 0x111113 };
 static const PAL Light = { 0xF2F2F7, 0xFFFFFF, 0xE5E5EA, 0xD1D1D6, 0x1C1C1E, 0x6E6E73, 0xB0B0B5, 0x007AFF, 0xD3E5FF, 0xD70015, 0x248A3D, 0xB8B8BF, 0xF7F7F9 };
 
@@ -41,13 +53,162 @@ BOOLEAN GInit (UINT32 theme)
 
   if (EFI_ERROR (gBS->AllocatePool (EfiBootServicesData, (UINTN)(GW * GH * 4), &mem)) || mem == NULL) return FALSE;
   Fb = mem;
+
+  {
+    EFI_GUID ag = EFI_ABSOLUTE_POINTER_PROTOCOL_GUID, sg = EFI_SIMPLE_POINTER_PROTOCOL_GUID;
+    if (EFI_ERROR (gBS->HandleProtocol (gST->ConsoleInHandle, &ag, (VOID **)&Ap))) { Ap = NULL; gBS->LocateProtocol (&ag, NULL, (VOID **)&Ap); }
+    if (EFI_ERROR (gBS->HandleProtocol (gST->ConsoleInHandle, &sg, (VOID **)&Sp))) { Sp = NULL; gBS->LocateProtocol (&sg, NULL, (VOID **)&Sp); }
+    if (Ap != NULL && (Ap->Mode == NULL || Ap->Mode->AbsoluteMaxX <= Ap->Mode->AbsoluteMinX || Ap->Mode->AbsoluteMaxY <= Ap->Mode->AbsoluteMinY)) Ap = NULL;
+    if (Sp != NULL && Sp->Mode == NULL) Sp = NULL;
+    if (Ap != NULL) Ap->Reset (Ap, FALSE);
+    if (Sp != NULL) Sp->Reset (Sp, FALSE);
+    if (Ap != NULL || Sp != NULL) { Mx = GW / 2; My = GH / 2; }
+  }
   gST->ConOut->EnableCursor (gST->ConOut, FALSE);
   return TRUE;
+}
+
+/* ---- cursor ---- */
+static const char *const Arrow[19] = {
+  "X           ", "XX          ", "X.X         ", "X..X        ", "X...X       ", "X....X      ", "X.....X     ",
+  "X......X    ", "X.......X   ", "X........X  ", "X.........X ", "X......XXXXX", "X...X..X    ", "X..XX..X    ",
+  "X.X  X..X   ", "XX   X..X   ", "X     X..X  ", "      X..X  ", "       XX   " };
+
+static void Blit (INTN x, INTN y, INTN w, INTN h)
+{
+  if (x < 0) { w += x; x = 0; }
+  if (y < 0) { h += y; y = 0; }
+  if (x + w > GW) w = GW - x;
+  if (y + h > GH) h = GH - y;
+  if (w > 0 && h > 0) Gop->Blt (Gop, Fb, EfiBltBufferToVideo, (UINTN)x, (UINTN)y, (UINTN)x, (UINTN)y, (UINTN)w, (UINTN)h, (UINTN)GW * 4);
+}
+
+static void CursorDraw (BOOLEAN on)
+{
+  INTN   w = 12 * GS, h = 19 * GS, i, j, bw, bh;
+  UINT32 buf[24 * 38];
+
+  if (Mx < 0 || !Seen) return;                  /* no arrow until a pointer has really sent something */
+  if (!on) { Blit (Mx, My, w, h); return; }
+  for (j = 0; j < h; j++) for (i = 0; i < w; i++) {
+    INTN   x = Mx + i, y = My + j;
+    char   c = Arrow[j / GS][i / GS];
+    UINT32 under = (x < GW && y < GH) ? Fb[y * GW + x] : 0;
+    buf[j * w + i] = c == 'X' ? 0x000000 : c == '.' ? 0xFFFFFF : under;
+  }
+  bw = Mx + w > GW ? GW - Mx : w;
+  bh = My + h > GH ? GH - My : h;
+  if (bw > 0 && bh > 0) Gop->Blt (Gop, buf, EfiBltBufferToVideo, 0, 0, (UINTN)Mx, (UINTN)My, (UINTN)bw, (UINTN)bh, (UINTN)w * 4);
 }
 
 void GPresent (void)
 {
   Gop->Blt (Gop, Fb, EfiBltBufferToVideo, 0, 0, 0, 0, (UINTN)GW, (UINTN)GH, (UINTN)GW * 4);
+  CursorDraw (TRUE);
+}
+
+/* The firmware's console splitter offers both pointer protocols even with nothing attached, so only input
+ * that has really arrived counts as a pointer. */
+const CHAR16 *GPointerName (void)
+{
+  if (Seen == 1) return L"mouse/trackpad";
+  if (Seen == 2) return L"touch";
+  return NULL;
+}
+
+void GHitClear (void) { NHits = 0; }
+
+void GHit (INTN x, INTN y, INTN w, INTN h, UINT16 scan, CHAR16 ch)
+{
+  if (NHits >= MAX_HITS) return;
+  Hits[NHits].x = x; Hits[NHits].y = y; Hits[NHits].w = w; Hits[NHits].h = h;
+  Hits[NHits].scan = scan; Hits[NHits].ch = ch;
+  NHits++;
+}
+
+/* Read the pointer; returns TRUE with a synthetic key when a click lands on a registered region. */
+static BOOLEAN PollPointer (EFI_INPUT_KEY *k)
+{
+  BOOLEAN click, moved = FALSE, b = Btn;
+  INTN    ox = Mx, oy = My;
+  UINTN   i;
+
+  if (Ap != NULL) {
+    EFI_ABSOLUTE_POINTER_STATE st;
+    if (!EFI_ERROR (Ap->GetState (Ap, &st))) {
+      EFI_ABSOLUTE_POINTER_MODE *m = Ap->Mode;
+      INTN nx = (INTN)((st.CurrentX - m->AbsoluteMinX) * (UINT64)(GW - 1) / (m->AbsoluteMaxX - m->AbsoluteMinX));
+      INTN ny = (INTN)((st.CurrentY - m->AbsoluteMinY) * (UINT64)(GH - 1) / (m->AbsoluteMaxY - m->AbsoluteMinY));
+      if (nx != Mx || ny != My) { Mx = nx; My = ny; moved = TRUE; Seen = Seen ? Seen : 2; }
+      b = (st.ActiveButtons & 1) != 0;
+      if (b) Seen = Seen ? Seen : 2;
+    }
+  }
+  if (Sp != NULL) {
+    EFI_SIMPLE_POINTER_STATE st;
+    if (!EFI_ERROR (Sp->GetState (Sp, &st))) {
+      INT64 rx = Sp->Mode->ResolutionX ? (INT64)Sp->Mode->ResolutionX : 8;
+      INT64 ry = Sp->Mode->ResolutionY ? (INT64)Sp->Mode->ResolutionY : 8;
+      INTN  dx = (INTN)(st.RelativeMovementX * 6 * GS / rx), dy = (INTN)(st.RelativeMovementY * 6 * GS / ry);
+      if (!dx && st.RelativeMovementX) dx = st.RelativeMovementX > 0 ? 1 : -1;
+      if (!dy && st.RelativeMovementY) dy = st.RelativeMovementY > 0 ? 1 : -1;
+      if (dx || dy) {
+        Mx += dx; My += dy; moved = TRUE; Seen = Seen ? Seen : 1;
+        if (Mx < 0) Mx = 0;
+        if (My < 0) My = 0;
+        if (Mx >= GW) Mx = GW - 1;
+        if (My >= GH) My = GH - 1;
+      }
+      b = st.LeftButton;
+      if (b) Seen = Seen ? Seen : 1;
+    }
+  }
+  click = b && !Btn;
+  Btn   = b;
+  if (moved && !Reported && !click) { Reported = TRUE; k->ScanCode = 0xF0FF; k->UnicodeChar = 0; return TRUE; }   /* redraw once */
+  if (moved) {
+    INTN cx = Mx, cy = My;
+    Mx = ox; My = oy; CursorDraw (FALSE);
+    Mx = cx; My = cy; CursorDraw (TRUE);
+  }
+  if (!click) return FALSE;
+  for (i = NHits; i-- > 0;) {
+    if (Mx >= Hits[i].x && Mx < Hits[i].x + Hits[i].w && My >= Hits[i].y && My < Hits[i].y + Hits[i].h) {
+      k->ScanCode = Hits[i].scan;
+      k->UnicodeChar = Hits[i].ch;
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+EFI_INPUT_KEY GKey (void)
+{
+  EFI_EVENT     ev[4];
+  UINTN         n = 0, idx, i;
+  EFI_INPUT_KEY k;
+
+  ev[n++] = gST->ConIn->WaitForKey;
+  if (Mx >= 0) {
+    if (Sp != NULL) ev[n++] = Sp->WaitForInput;
+    if (Ap != NULL) ev[n++] = Ap->WaitForInput;
+  }
+  for (;;) {
+    if (n > 1) {                       /* some pointer drivers never signal: poll as well */
+      EFI_EVENT tm = NULL, all[4];
+      gBS->CreateEvent (EVT_TIMER, 0, NULL, NULL, &tm);
+      gBS->SetTimer (tm, TimerRelative, 300000);
+      for (i = 0; i < n; i++) all[i] = ev[i];
+      all[n] = tm;
+      gBS->WaitForEvent (n + 1, all, &idx);
+      gBS->CloseEvent (tm);
+    } else {
+      gBS->WaitForEvent (1, ev, &idx);
+    }
+    if (!EFI_ERROR (gST->ConIn->ReadKeyStroke (gST->ConIn, &k))) return k;
+    k.ScanCode = 0; k.UnicodeChar = 0;
+    if (n > 1 && PollPointer (&k)) return k;
+  }
 }
 
 void GDone (void)

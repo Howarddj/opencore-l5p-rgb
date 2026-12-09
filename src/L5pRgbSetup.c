@@ -14,6 +14,13 @@
 
 #define S GS
 
+/* keys a click produces (see GHit); the value rides in UnicodeChar */
+#define UI_SET    0xF001   /* row << 8 | value: click a pill */
+#define UI_SWATCH 0xF002   /* palette index */
+#define UI_ZONE   0xF003   /* 1..4: click a zone preview block */
+#define UI_FOCUS  0xF004   /* row: click anywhere else on a row */
+#define UI_HEX    0xF005   /* the hex pill: type a colour */
+
 enum { R_EFFECT, R_BRIGHT, R_SPEED, R_ZONE, R_COLOUR, R_PROFILE, R_COUNT };
 
 static const CHAR16 *mEffects[FX_COUNT] = { L"Static", L"Breath", L"Smooth", L"Wave left", L"Wave right", L"Off" };
@@ -173,11 +180,13 @@ static void RgbStr (UINT32 rgb, CHAR16 *out)   /* "#rrggbb" */
 /* --------------------------------------------------------------------- */
 static INTN BtnW (const CHAR16 *l, BOOLEAN icon) { return GTextW (GFR, l) + 28 * S + (icon ? GICON + 7 * S : 0); }
 
-static void Button (INTN x, INTN y, INTN w, INTN h, const CHAR16 *label, BOOLEAN on, BOOLEAN primary, INTN icon)
+static void Button (INTN x, INTN y, INTN w, INTN h, const CHAR16 *label, BOOLEAN on, BOOLEAN primary, INTN icon,
+                    UINT16 scan, CHAR16 ch)
 {
   UINT32 bg = !on ? GP.panel : primary ? GP.accent : GP.panel2;
   UINT32 fg = !on ? GP.dis : primary ? 0xFFFFFF : GP.text;
   GRound (x, y, w, h, 7 * S, bg);
+  GHit (x, y, w, h, scan, ch);
   if (icon >= 0) {
     INTN cx = x + (w - (GICON + 7 * S + GTextW (GFR, label))) / 2;
     GIcon (cx, y + (h - GICON) / 2, (UINTN)icon, fg);
@@ -195,13 +204,14 @@ static void Pill (INTN x, INTN y, INTN w, INTN h, const CHAR16 *t, BOOLEAN sel, 
   GTextC (x + w / 2, y + (h - GFR->height) / 2, GFR, t, fg);
 }
 
-static void Pills (INTN x, INTN y, const CHAR16 **items, UINTN n, UINTN sel, BOOLEAN en)
+static void Pills (INTN x, INTN y, const CHAR16 **items, UINTN n, UINTN sel, BOOLEAN en, UINTN row)
 {
   INTN  h = GFR->height + 12 * S;
   UINTN i;
   for (i = 0; i < n; i++) {
     INTN w = GTextW (GFR, items[i]) + 28 * S;
     Pill (x, y, w, h, items[i], i == sel, en);
+    if (en) GHit (x, y, w, h, UI_SET, (CHAR16)(row << 8 | i));
     x += w + 8 * S;
   }
 }
@@ -227,6 +237,7 @@ static void Draw (void)
   if (y < m) y = m;
 
   GClear (GP.bg);
+  GHitClear ();
 
   /* title and header buttons */
   GIcon (cx, y + (hh - GICON) / 2, IC_KBD, GP.accent);
@@ -235,8 +246,8 @@ static void Draw (void)
   GText (x, y + (hh - lh) / 2, GFR, L"OpenCore tool", GP.dim, 0);
   {
     INTN wq = BtnW (L"Quit", TRUE), wt = BtnW (L"Theme", TRUE);
-    Button (cx + cw - wq, y, wq, hh, L"Quit", TRUE, FALSE, IC_QUIT);
-    Button (cx + cw - wq - 8 * S - wt, y, wt, hh, L"Theme", TRUE, FALSE, IC_THEME);
+    Button (cx + cw - wq, y, wq, hh, L"Quit", TRUE, FALSE, IC_QUIT, SCAN_ESC, 0);
+    Button (cx + cw - wq - 8 * S - wt, y, wt, hh, L"Theme", TRUE, FALSE, IC_THEME, 0, L't');
   }
   y += hh + 16 * S;
 
@@ -269,6 +280,7 @@ static void Draw (void)
   for (z = 0; z < 4; z++) {
     INTN   bx = ix + (INTN)z * (bw + gap);
     UINT32 c  = L5pGetZone (z);
+    if (UsesColour ()) GHit (bx, y, bw, bh, UI_ZONE, (CHAR16)(z + 1));
     if (UsesColour () && (mZone == 0 || mZone == z + 1)) {   /* ring round the zones being edited */
       GRound (bx - 3 * S, y - 3 * S, bw + 6 * S, bh + 6 * S, 13 * S, GP.accent);
       GRound (bx - S, y - S, bw + 2 * S, bh + 2 * S, 11 * S, GP.panel);
@@ -297,16 +309,18 @@ static void Draw (void)
     BOOLEAN on = RowOn (r), foc = mRow == r;
     INTN    cx0 = cx + 20 * S + 120 * S, py = y + (rh - ph) / 2;
     if (foc) GRound (cx + 6 * S, y, cw - 12 * S, rh, 8 * S, GP.selrow);
+    if (on) GHit (cx + 6 * S, y, cw - 12 * S, rh, UI_FOCUS, (CHAR16)r);
     GText (cx + 20 * S, y + (rh - lh) / 2, GFR, mRowLabels[r], !on ? GP.dis : foc ? GP.text : GP.dim, 0);
     switch (r) {
-      case R_EFFECT: Pills (cx0, py, mEffects, FX_COUNT, gCfg.Effect, TRUE); break;
-      case R_BRIGHT: Pills (cx0, py, mLevels, 2, (UINTN)gCfg.Brightness - 1, TRUE); break;
-      case R_SPEED:  Pills (cx0, py, mSpeeds, 4, (UINTN)gCfg.Speed - 1, on); break;
-      case R_ZONE:   Pills (cx0, py, mZones, 5, mZone, on); break;
+      case R_EFFECT: Pills (cx0, py, mEffects, FX_COUNT, gCfg.Effect, TRUE, r); break;
+      case R_BRIGHT: Pills (cx0, py, mLevels, 2, (UINTN)gCfg.Brightness - 1, TRUE, r); break;
+      case R_SPEED:  Pills (cx0, py, mSpeeds, 4, (UINTN)gCfg.Speed - 1, on, r); break;
+      case R_ZONE:   Pills (cx0, py, mZones, 5, mZone, on, r); break;
       case R_COLOUR: {
         INTN sw = 26 * S, sx = cx0, sy = y + (rh - sw) / 2;
         for (i = 0; i < PAL_N; i++, sx += sw + 10 * S) {
           UINT32 c = mPalette[i];
+          if (on) GHit (sx, sy, sw, sw, UI_SWATCH, (CHAR16)i);
           if (on && i == mPal) {                       /* ring round the current colour */
             GRound (sx - 4 * S, sy - 4 * S, sw + 8 * S, sw + 8 * S, 11 * S, GP.text);
             GRound (sx - 2 * S, sy - 2 * S, sw + 4 * S, sw + 4 * S, 9 * S, foc ? GP.selrow : GP.panel);
@@ -325,6 +339,7 @@ static void Draw (void)
         if (mZone == 0 && !AllSame ()) { hex[0] = 0; Append (hex, L"Mixed"); } else RgbStr (Target (), hex);
         sx += 4 * S;
         Pill (sx, py, GTextW (GFR, hex) + 28 * S, ph, hex, FALSE, on);
+        if (on) GHit (sx, py, GTextW (GFR, hex) + 28 * S, ph, UI_HEX, 0);
         break;
       }
       case R_PROFILE: {
@@ -345,6 +360,7 @@ static void Draw (void)
           INTN w = GTextW (GFR, mNames[k]) + 28 * S;
           if (px + w - cx0 > avail) { GText (px, y + (rh - lh) / 2, GFR, L"...", GP.dim, 0); break; }
           Pill (px, py, w, ph, mNames[k], (INTN)k == mProf, TRUE);
+          GHit (px, py, w, ph, UI_SET, (CHAR16)(R_PROFILE << 8 | k));
           px += w + 8 * S;
         }
         break;
@@ -358,12 +374,12 @@ static void Draw (void)
     INTN wr = BtnW (L"Remove saved", TRUE), ws = BtnW (L"Save for boot", TRUE);
     INTN wp = BtnW (L"Save profile", TRUE), wd = BtnW (L"Delete profile", TRUE);
     INTN bx = cx + cw - ws;
-    Button (cx, y, wr, tb, L"Remove saved", mHasSaved, FALSE, IC_REMOVE);
-    Button (bx, y, ws, tb, L"Save for boot", TRUE, TRUE, IC_SAVE);
+    Button (cx, y, wr, tb, L"Remove saved", mHasSaved, FALSE, IC_REMOVE, 0, L'r');
+    Button (bx, y, ws, tb, L"Save for boot", TRUE, TRUE, IC_SAVE, 0, L's');
     bx -= 8 * S + wp;
-    Button (bx, y, wp, tb, L"Save profile", TRUE, FALSE, IC_SAVE);
+    Button (bx, y, wp, tb, L"Save profile", TRUE, FALSE, IC_SAVE, 0, L'p');
     bx -= 8 * S + wd;
-    Button (bx, y, wd, tb, L"Delete profile", mProf >= 0, FALSE, IC_REMOVE);
+    Button (bx, y, wd, tb, L"Delete profile", mProf >= 0, FALSE, IC_REMOVE, 0, L'd');
   }
   y += tb + 12 * S;
 
@@ -374,17 +390,16 @@ static void Draw (void)
   y += lh + 14 * S;
   GText (cx, y, GFR, L"Up/Down select   Left/Right change   Enter type hex   T theme   Esc quit", GP.dim, cw);
   GText (cx, y + lh + 4 * S, GFR, L"S save for boot   R remove saved   P save profile   D delete profile", GP.dim, cw);
-}
-
-static EFI_INPUT_KEY GetKey (void)
-{
-  EFI_INPUT_KEY k = { 0, 0 };
-  UINTN         idx;
-  for (;;) {
-    gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &idx);
-    if (!EFI_ERROR (gST->ConIn->ReadKeyStroke (gST->ConIn, &k))) return k;
+  {
+    CHAR16 pt[48];
+    pt[0] = 0;
+    Append (pt, GPointerName () ? L"Pointer: " : L"Pointer: none detected (keyboard only)");
+    if (GPointerName ()) Append (pt, GPointerName ());
+    GTextR (cx + cw, y + lh + 4 * S, GFR, pt, GP.dim);
   }
 }
+
+static EFI_INPUT_KEY GetKey (void) { return GKey (); }
 
 /* Text entry in a card over the dimmed screen: six hex digits (hex) or a profile name. FALSE if cancelled. */
 static BOOLEAN AskText (BOOLEAN hex, const CHAR16 *title, const CHAR16 *hint, CHAR16 *buf, UINTN max)
@@ -410,6 +425,7 @@ static BOOLEAN AskText (BOOLEAN hex, const CHAR16 *title, const CHAR16 *hint, CH
 
     Draw ();
     GDim ();
+    GHitClear ();                                  /* only the dialog is clickable */
     GRound (x + 4 * S, y + 6 * S, cw, ch, 14 * S, GP.shadow);
     GRound (x, y, cw, ch, 14 * S, GP.panel);
     GIcon (x + pad, yy + (GFB->height - GICON) / 2, IC_INFO, GP.accent);
@@ -427,9 +443,11 @@ static BOOLEAN AskText (BOOLEAN hex, const CHAR16 *title, const CHAR16 *hint, CH
     yy += fh + 20 * S;
     {
       INTN bx = x + cw - pad - wo;
+      if (ok) GHit (bx, yy, wo, bh, 0, CHAR_CARRIAGE_RETURN);
       GRound (bx, yy, wo, bh, 7 * S, ok ? GP.accent : GP.panel2);
       GTextC (bx + wo / 2, yy + (bh - lh) / 2, GFR, L"OK", ok ? 0xFFFFFF : GP.dis);
       bx -= 10 * S + wc;
+      GHit (bx, yy, wc, bh, SCAN_ESC, 0);
       GRound (bx, yy, wc, bh, 7 * S, GP.panel2);
       GTextC (bx + wc / 2, yy + (bh - lh) / 2, GFR, L"Cancel", GP.text);
     }
@@ -492,7 +510,33 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
     Draw ();
     GPresent ();
     k = GetKey ();
+    if (k.ScanCode == 0xF0FF) continue;                     /* pointer seen for the first time: redraw only */
     mMsg = NULL;
+    if (k.ScanCode >= UI_SET && k.ScanCode <= UI_HEX) {      /* a click on the screen */
+      UINT16 code = k.ScanCode;
+      UINTN  val  = k.UnicodeChar;
+      mConfirm = -1;
+      k.ScanCode = 0; k.UnicodeChar = 0;
+      if (code == UI_FOCUS) {
+        mRow = val;
+      } else if (code == UI_SET) {
+        UINTN r = val >> 8, v = val & 255;
+        mRow = r;
+        if (r == R_EFFECT)      Change ((int)v - (int)gCfg.Effect);
+        else if (r == R_BRIGHT) Change ((int)v + 1 - (int)gCfg.Brightness);
+        else if (r == R_SPEED)  Change ((int)v + 1 - (int)gCfg.Speed);
+        else if (r == R_ZONE)   Change ((int)v - (int)mZone);
+        else if (r == R_PROFILE && v < mCount && !EFI_ERROR (L5pProfileLoad (mNames[v]))) {
+          Preview (); SyncPal (); mProf = (INTN)v;
+        }
+      } else if (code == UI_SWATCH) {
+        mRow = R_COLOUR; mPal = (INTN)val; SetTarget (mPalette[val]); mProf = -1; Preview ();
+      } else if (code == UI_ZONE) {
+        mRow = R_ZONE; mZone = mZone == val ? 0 : val; SyncPal ();      /* a second click goes back to all zones */
+      } else if (code == UI_HEX) {
+        mRow = R_COLOUR; k.UnicodeChar = CHAR_CARRIAGE_RETURN;
+      }
+    }
     if (k.UnicodeChar != L'd' && k.UnicodeChar != L'D') mConfirm = -1;
 
     if (k.ScanCode == SCAN_UP) MoveRow (-1);

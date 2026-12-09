@@ -46,4 +46,12 @@ void    GTextR (INTN right, INTN y, const FONT *f, const CHAR16 *s, UINT32 c);
 void    GIcon (INTN x, INTN y, UINTN id, UINT32 c);
 UINT32  GMix (UINT32 a, UINT32 b, UINT32 t);            /* t/255 of a over b */
 
+/* ---- pointer (mouse, trackpad or touch) and clickable regions ----
+ * Draw code registers a region with the key a click on it should produce; GKey returns keys from the keyboard and
+ * those synthetic keys from the pointer, drawing an arrow cursor meanwhile. Without a pointer it is a plain key wait. */
+void          GHitClear (void);
+void          GHit (INTN x, INTN y, INTN w, INTN h, UINT16 scan, CHAR16 ch);
+EFI_INPUT_KEY GKey (void);
+const CHAR16 *GPointerName (void);     /* NULL when the firmware offers no pointer */
+
 #endif

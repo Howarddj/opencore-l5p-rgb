@@ -11,6 +11,7 @@ typedef unsigned char      UINT8;
 typedef unsigned short     UINT16;
 typedef unsigned int       UINT32;
 typedef unsigned long long UINT64;
+typedef int                INT32;
 typedef long long          INT64;
 typedef UINT64             UINTN;
 typedef UINT16             CHAR16;
@@ -127,11 +128,11 @@ typedef struct {
   VOID *GetMemoryMap;
   EFI_STATUS (EFIAPI *AllocatePool)(UINTN PoolType, UINTN Size, VOID **Buffer);
   EFI_STATUS (EFIAPI *FreePool)(VOID *Buffer);
-  VOID *CreateEvent;
-  VOID *SetTimer;
+  EFI_STATUS (EFIAPI *CreateEvent)(UINT32 Type, UINTN NotifyTpl, VOID *NotifyFunction, VOID *NotifyContext, EFI_EVENT *Event);
+  EFI_STATUS (EFIAPI *SetTimer)(EFI_EVENT Event, UINTN Type, UINT64 TriggerTime);
   EFI_STATUS (EFIAPI *WaitForEvent)(UINTN NumberOfEvents, EFI_EVENT *Event, UINTN *Index);
   VOID *SignalEvent;
-  VOID *CloseEvent;
+  EFI_STATUS (EFIAPI *CloseEvent)(EFI_EVENT Event);
   VOID *CheckEvent;
   VOID *InstallProtocolInterface;
   VOID *ReinstallProtocolInterface;
@@ -338,5 +339,37 @@ typedef struct {
   UINT64 Attribute;
   CHAR16 FileName[1];
 } EFI_FILE_INFO;
+
+/* ---- Pointers (mouse, trackpad, touch) ---- */
+#define EFI_SIMPLE_POINTER_PROTOCOL_GUID \
+  { 0x31878c87, 0x0b75, 0x11d5, { 0x9a, 0x4f, 0x00, 0x90, 0x27, 0x3f, 0xc1, 0x4d } }
+#define EFI_ABSOLUTE_POINTER_PROTOCOL_GUID \
+  { 0x8D59D32B, 0xC655, 0x4AE9, { 0x9B, 0x15, 0xF2, 0x59, 0x04, 0x99, 0x2A, 0x43 } }
+
+#define EVT_TIMER      0x80000000u
+#define TimerRelative  1
+
+typedef struct { UINT64 ResolutionX, ResolutionY, ResolutionZ; BOOLEAN LeftButton, RightButton; } EFI_SIMPLE_POINTER_MODE;
+typedef struct { INT32 RelativeMovementX, RelativeMovementY, RelativeMovementZ; BOOLEAN LeftButton, RightButton; } EFI_SIMPLE_POINTER_STATE;
+typedef struct _EFI_SIMPLE_POINTER_PROTOCOL EFI_SIMPLE_POINTER_PROTOCOL;
+struct _EFI_SIMPLE_POINTER_PROTOCOL {
+  EFI_STATUS (EFIAPI *Reset)(EFI_SIMPLE_POINTER_PROTOCOL *This, BOOLEAN ExtendedVerification);
+  EFI_STATUS (EFIAPI *GetState)(EFI_SIMPLE_POINTER_PROTOCOL *This, EFI_SIMPLE_POINTER_STATE *State);
+  EFI_EVENT                   WaitForInput;
+  EFI_SIMPLE_POINTER_MODE    *Mode;
+};
+
+typedef struct {
+  UINT64 AbsoluteMinX, AbsoluteMinY, AbsoluteMinZ, AbsoluteMaxX, AbsoluteMaxY, AbsoluteMaxZ;
+  UINT32 Attributes;
+} EFI_ABSOLUTE_POINTER_MODE;
+typedef struct { UINT64 CurrentX, CurrentY, CurrentZ; UINT32 ActiveButtons; } EFI_ABSOLUTE_POINTER_STATE;
+typedef struct _EFI_ABSOLUTE_POINTER_PROTOCOL EFI_ABSOLUTE_POINTER_PROTOCOL;
+struct _EFI_ABSOLUTE_POINTER_PROTOCOL {
+  EFI_STATUS (EFIAPI *Reset)(EFI_ABSOLUTE_POINTER_PROTOCOL *This, BOOLEAN ExtendedVerification);
+  EFI_STATUS (EFIAPI *GetState)(EFI_ABSOLUTE_POINTER_PROTOCOL *This, EFI_ABSOLUTE_POINTER_STATE *State);
+  EFI_EVENT                   WaitForInput;
+  EFI_ABSOLUTE_POINTER_MODE  *Mode;
+};
 
 #endif
