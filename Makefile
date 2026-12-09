@@ -15,19 +15,19 @@ APP     := build/L5pRgbApp.efi
 
 all: $(DRIVER) $(SETUP) $(APP)
 
-build/%.o: src/%.c src/efi.h src/l5p.h src/gfx.h src/font.h src/icons.h
+build/%.o: src/%.c src/efi.h src/l5p.h src/profiles.h src/gfx.h src/font.h src/icons.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(DRIVER): build/L5pRgbDxe.o build/l5p.o
+$(DRIVER): build/L5pRgbDxe.o build/l5p.o build/profiles.o
 	$(LD) -subsystem:efi_boot_service_driver $(LDBASE) -out:$@ $^
 
-$(SETUP): build/L5pRgbSetup.o build/gfx.o build/l5p.o
+$(SETUP): build/L5pRgbSetup.o build/gfx.o build/l5p.o build/profiles.o
 	$(LD) -subsystem:efi_application $(LDBASE) -out:$@ $^
 
 # The UEFI Shell refuses to start driver images, so the same driver code is
 # also linked as an application for testing from OpenShell / QEMU.
-$(APP): build/L5pRgbDxe.o build/l5p.o
+$(APP): build/L5pRgbDxe.o build/l5p.o build/profiles.o
 	$(LD) -subsystem:efi_application $(LDBASE) -out:$@ $^
 
 app: $(APP)

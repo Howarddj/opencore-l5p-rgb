@@ -1,8 +1,8 @@
 # opencore-l5p-rgb
 
-`L5pRgbDxe.efi` is a small OpenCore UEFI driver (about 8 KB) that sets the 4-zone RGB keyboard backlight on Lenovo Legion 5 / 5 Pro, LOQ and IdeaPad Gaming 3 laptops **before macOS boots**. The keyboard controller keeps the last setting it was sent, so the colour stays on after macOS starts. No kext or macOS app is needed for it.
+`L5pRgbDxe.efi` is a small OpenCore UEFI driver (about 12 KB) that sets the 4-zone RGB keyboard backlight on Lenovo Legion 5 / 5 Pro, LOQ and IdeaPad Gaming 3 laptops **before macOS boots**. The keyboard controller keeps the last setting it was sent, so the colour stays on after macOS starts. No kext or macOS app is needed for it.
 
-`L5pRgbSetup.efi` is a small graphical setup screen you open from the OpenCore boot picker. It lets you pick the effect and the colour of each zone, shows each change on the keys straight away, and saves your choice to NVRAM, where the driver reads it on every boot. It has the same look as [opencore-partmgr](https://github.com/Howarddj/opencore-partmgr): rounded panels and pills, dark and light themes, and it scales up on 4K screens.
+`L5pRgbSetup.efi` is a small graphical setup screen you open from the OpenCore boot picker. It lets you pick the effect and the colour of each zone, shows each change on the keys straight away, and saves your choice to NVRAM, where the driver reads it on every boot. You can also keep looks as named **profiles**, small text files on your EFI partition that the tool and the driver can load. It has the same look as [opencore-partmgr](https://github.com/Howarddj/opencore-partmgr): rounded panels and pills, dark and light themes, and it scales up on 4K screens.
 
 ![L5pRgb Setup, dark](docs/setup.png)
 ![L5pRgb Setup, light](docs/setup-light.png)
@@ -75,7 +75,7 @@ To check yours on Linux, run `lsusb | grep 048d`. If nothing is listed, your key
 
 You can also use ProperTree's *OC Snapshot* to add both entries. Afterwards, set `TextMode` to `true` on the tool.
 
-The setup screen needs a graphics output of at least 800x560. On a smaller screen it prints a message and exits.
+The setup screen needs a graphics output of at least 800x620. On a smaller screen it prints a message and exits.
 
 ## Setup screen
 
@@ -84,10 +84,12 @@ Choose **Keyboard RGB** in the boot picker. If `Auxiliary` is `true`, press Spac
 | Key | Action |
 |---|---|
 | Up / Down / Tab | Select a row (rows that don't apply to the effect are skipped) |
-| Left / Right | Change the value: effect, brightness, speed, zone (all or 1-4), or the next palette colour (red, orange, yellow, green, cyan, blue, purple, pink, white, black) |
+| Left / Right | Change the value: effect, brightness, speed, zone (all or 1-4), the next palette colour (red, orange, yellow, green, cyan, blue, purple, pink, white, black), or on the *Profile* row, load the previous or next profile |
 | Enter on *Colour* | Type an exact hex colour, e.g. `ff4000`, for the selected zone (or all four) |
-| S | Save to NVRAM and exit |
+| S | *Save for boot*: save to NVRAM and exit |
 | R | Remove saved settings and reset |
+| P | Save the current look as a profile (asks for a name) |
+| D, D | Delete the selected profile (press D twice) |
 | T | Switch between dark and light |
 | Esc / Q | Exit without saving (the keyboard goes back to how it boots) |
 
@@ -95,11 +97,28 @@ The four blocks at the top show each zone's colour. The zone you are editing has
 
 **Remove saved** (R) deletes the NVRAM entry, so the driver goes back to its config.plist `Arguments` from the next boot. Resetting NVRAM in the picker clears it too.
 
+## Profiles
+
+A profile is a text file in `EFI/OC/RgbProfiles/` on the EFI partition, named `NAME.cfg`. Names are 1 to 24 letters, digits, `-` or `_`. The setup screen lists them on the *Profile* row: Left/Right loads one onto the keys straight away, `P` saves the current look under a name (it warns before replacing one), and `D` twice deletes the selected one. The folder is created the first time you save. Editing a value by hand clears the selection, since it is no longer exactly that profile.
+
+The file uses the same options as the driver arguments. Only `effect`, `brightness`, `speed`, `color` and `zones` are read, and `#` starts a comment, so you can write or copy them by hand:
+
+```
+# L5pRgb profile
+effect=breath
+brightness=1
+speed=3
+zones=00ff00,ffffff,ffffff,ffffff
+```
+
+To use one at every boot without saving to NVRAM, put `profile=NAME` in the driver's `Arguments`, e.g. `profile=Gaming`. If the file is missing the driver carries on with its other settings. Profiles are plain files, so you can back them up, share them or switch between them by editing one word in config.plist.
+
 Settings are applied in this order, and later ones win:
 
 1. Built-in defaults (static white, brightness 2)
 2. The driver's `Arguments` in config.plist
-3. Settings saved from the setup screen (skipped if the driver has `nvram=off`)
+3. The profile named by `profile=`
+4. Settings saved with *Save for boot* (skipped if the driver has `nvram=off`)
 
 Any `Arguments` on the tool entry, using the same options as below, set the setup screen's starting values when nothing has been saved yet.
 
@@ -115,6 +134,7 @@ All arguments are optional and separated by spaces.
 | `brightness=` | `1` or `2` | `2` |
 | `speed=` | `1` to `4` (breath, smooth and wave only) | `2` |
 | `theme=` | `dark` or `light`: starting theme of the setup screen (the driver ignores it) | `dark` |
+| `profile=` | name of a profile in `EFI/OC/RgbProfiles` (no `.cfg`), e.g. `Gaming` | – |
 | `nvram=` | `on` or `off`: use settings saved from the setup screen | `on` |
 | `pid=` | extra USB product ID to accept, e.g. `c9a3` | – |
 | `retries=` | number of 100 ms retries while waiting for USB, if the keyboard isn't found yet | `10` |
@@ -136,7 +156,8 @@ effect=off
 - **Nothing changes:** the driver's output scrolls past before the boot picker appears, so test it from OpenShell instead. Copy `L5pRgbApp.efi` (from `make app` or the CI artifact) next to `OpenShell.efi`, start the shell, and run `fs0:\EFI\OC\Tools\L5pRgbApp.efi verbose color=ff0000`. If you see `no supported keyboard found`, set `retries=30`, or check that `UEFI → ConnectDrivers` is `true`.
 - **`rejected the report`:** your keyboard uses a different protocol. Please open an issue and include your `lsusb` output.
 - **The setup screen says "Saving to NVRAM failed":** set `NVRAM → WriteFlash` to `true`.
-- **The setup screen doesn't appear or shows text only:** set `TextMode` to `true` on the tool entry, and check that the screen is at least 800x560.
+- **The setup screen doesn't appear or shows text only:** set `TextMode` to `true` on the tool entry, and check that the screen is at least 800x620.
+- **"Could not write EFI/OC/RgbProfiles":** the EFI partition is read-only or the tool couldn't find it. The tool looks on the volume it was started from, then on every other FAT volume that has `EFI/OC`.
 - **The colour resets when macOS starts:** something in macOS is sending its own report. Nothing in a standard OpenCore setup does that.
 - The driver always returns success, so a missing keyboard can never stop your Mac from booting.
 
@@ -153,7 +174,7 @@ make test       # host unit test of argument parsing + report bytes
 make qemu-test  # boots OVMF in QEMU and drives the driver + setup screen (needs qemu-system-x86, edk2-ovmf)
 ```
 
-You don't need EDK2. `src/efi.h` contains the few UEFI definitions the code uses, and `src/l5p.c` holds the parts shared by the driver and the setup screen. `src/gfx.c` is a small software renderer for it, using DejaVu Sans (see `fonts/LICENSE-DejaVu`); `tools/mkfont.py` and `tools/mkicons.py` regenerate the font and icon data. On every push, CI runs both tests. The QEMU test presses keys in the setup screen, saves, checks that the driver reads the saved settings, then removes them again. Whenever a `v*` tag is pushed, CI attaches all three `.efi` files to a release.
+You don't need EDK2. `src/efi.h` contains the few UEFI definitions the code uses, and `src/l5p.c` holds the parts shared by the driver and the setup screen, and `src/profiles.c` the profile files. `src/gfx.c` is a small software renderer for it, using DejaVu Sans (see `fonts/LICENSE-DejaVu`); `tools/mkfont.py` and `tools/mkicons.py` regenerate the font and icon data. On every push, CI runs both tests. The QEMU test presses keys in the setup screen, saves to NVRAM and as a profile, checks that the driver reads both, then removes them again. Whenever a `v*` tag is pushed, CI attaches all three `.efi` files to a release.
 
 On Arch, OVMF is in `/usr/share/edk2/x64/`, so run `make qemu-test OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd`.
 

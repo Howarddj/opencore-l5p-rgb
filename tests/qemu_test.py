@@ -12,6 +12,8 @@ Checks:
   3. the driver then loads exactly those settings
   4. nvram=off ignores them
   5. the setup screen's "Remove saved" (R) deletes them again
+  6. profiles: P saves the look as EFI/OC/RgbProfiles/Test1.cfg, the driver loads it with profile=Test1 (nvram=off),
+     and D D in the setup screen deletes it again
 
 Usage: tests/qemu_test.py BUILD_DIR [OVMF_CODE] [OVMF_VARS]
 """
@@ -24,6 +26,7 @@ vars_src = sys.argv[3] if len(sys.argv) > 3 else "/usr/share/OVMF/OVMF_VARS_4M.f
 tmp = tempfile.mkdtemp()
 esp = os.path.join(tmp, "esp")
 os.mkdir(esp)
+os.makedirs(os.path.join(esp, "EFI", "OC"))   # profiles live next to the OpenCore folder
 for f in ("L5pRgbApp.efi", "L5pRgbSetup.efi"):
     shutil.copy(os.path.join(build, f), esp)
 shutil.copy(vars_src, os.path.join(tmp, "vars.fd"))
@@ -37,11 +40,18 @@ script = [
     f"L5pRgbSetup.efi {T}",
     "echo ==3",
     f"L5pRgbApp.efi verbose {T}",
+    "echo ==3t",
+    "type fs0:\\EFI\\OC\\RgbProfiles\\Test1.cfg",
+    "echo ==3p",
+    f"L5pRgbApp.efi verbose {T} nvram=off profile=Test1",
     "echo ==4",
     f"L5pRgbApp.efi verbose {T} nvram=off",
     f"L5pRgbSetup.efi {T}",
     "echo ==5",
     f"L5pRgbApp.efi verbose {T}",
+    "echo ==6",
+    "ls fs0:\\EFI\\OC\\RgbProfiles",
+    f"L5pRgbApp.efi verbose {T} nvram=off profile=Test1",
     "echo ==end",
     "reset -s",
 ]
@@ -128,12 +138,15 @@ def keys(*names):
 wait_gui()
 keys("right", "down", "left", "down", "right", "down", "right", "down", "ret")
 keys(*["backspace"] * 6, "0", "0", "f", "f", "0", "0", "ret")
+keys("p")
+keys("shift-t", "e", "s", "t", "1", "ret")      # save this look as profile "Test1"
 keys("s")
 
-# Setup run 2: Remove saved (R), then quit (Esc).
+# Setup run 2: Remove saved (R); then Profile row, load Test1 (Right), delete it (D D); quit (Esc).
 wait_log("==4")
 wait_gui()
 keys("r")
+keys("down", "down", "down", "down", "right", "d", "d")
 keys("esc")
 
 wait_log("==end")
@@ -154,6 +167,7 @@ def expect(sec, text, present=True):
 
 DEFAULT = "effect static brightness 2 speed 2 zones ffffff,ffffff,ffffff,ffffff"
 SAVED = "effect breath brightness 1 speed 3 zones 00ff00,ffffff,ffffff,ffffff"
+PROFILE = SAVED
 results = [
     expect("1", "0627:0001 if 00"),
     expect("1", DEFAULT),
@@ -163,6 +177,14 @@ results = [
     expect("4", DEFAULT),
     expect("5", "using settings saved", present=False),
     expect("5", DEFAULT),
+    expect("3t", "effect=breath"),
+    expect("3t", "zones=00ff00,ffffff,ffffff,ffffff"),
+    expect("3p", "loaded profile"),
+    expect("3p", PROFILE),
+    expect("3p", "using settings saved", present=False),
+    expect("6", "Test1.cfg", present=False),
+    expect("6", "profile not found"),
+    expect("6", DEFAULT),
 ]
 print(("ok  " if "end" in sections else "FAIL"), "[end] shell script finished")
 results.append("end" in sections)

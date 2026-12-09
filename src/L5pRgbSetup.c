@@ -1,6 +1,7 @@
 /*
  * L5pRgbSetup - graphical setup tool for the OpenCore boot picker (Misc -> Tools). Pick the effect and the colour of
  * each keyboard zone with a live preview on the keys, then save to NVRAM, where L5pRgbDxe picks it up on every boot.
+ * Looks can also be kept as named profiles: text files in EFI/OC/RgbProfiles on the EFI partition.
  * Looks like Howarddj/opencore-partmgr: dark or light, rounded panels, DejaVu text, 2x on HiDPI screens.
  *
  * Arguments (all optional, same syntax as the driver; they set the starting values when nothing is saved yet):
@@ -8,19 +9,19 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-#include "l5p.h"
+#include "profiles.h"
 #include "gfx.h"
 
 #define S GS
 
-enum { R_EFFECT, R_BRIGHT, R_SPEED, R_ZONE, R_COLOUR, R_COUNT };
+enum { R_EFFECT, R_BRIGHT, R_SPEED, R_ZONE, R_COLOUR, R_PROFILE, R_COUNT };
 
 static const CHAR16 *mEffects[FX_COUNT] = { L"Static", L"Breath", L"Smooth", L"Wave left", L"Wave right", L"Off" };
 static const CHAR16 *mLevels[2]         = { L"Low", L"High" };
 static const CHAR16 *mSpeeds[4]         = { L"1", L"2", L"3", L"4" };
 static const CHAR16 *mZones[5]          = { L"All", L"Zone 1", L"Zone 2", L"Zone 3", L"Zone 4" };
 static const CHAR16 *mTitles[5]         = { L"All zones", L"Zone 1 (left)", L"Zone 2", L"Zone 3", L"Zone 4 (right)" };
-static const CHAR16 *mRowLabels[R_COUNT] = { L"Effect", L"Brightness", L"Speed", L"Zone", L"Colour" };
+static const CHAR16 *mRowLabels[R_COUNT] = { L"Effect", L"Brightness", L"Speed", L"Zone", L"Colour", L"Profile" };
 
 #define PAL_N 10
 static const UINT32 mPalette[PAL_N] = {
@@ -31,6 +32,11 @@ static UINT32        mTheme;
 static UINTN         mRow, mZone;      /* focused row; colour target: 0 = all zones, 1..4 */
 static INTN          mPal;             /* palette entry matching the target colour, or -1 */
 static BOOLEAN       mFound, mSent, mHasSaved;
+static CHAR16       mNames[L5P_PROFILE_MAX][L5P_NAME_MAX + 1];
+static UINTN        mCount, mFirst;   /* profiles on disk; first one shown in the row */
+static INTN         mProf = -1;       /* last profile loaded and not changed since, or -1 */
+static INTN         mConfirm = -1;    /* profile waiting for a second D to be deleted */
+static CHAR16       mMsgBuf[96];
 static const CHAR16 *mMsg;
 static BOOLEAN       mMsgOk;
 
@@ -70,6 +76,8 @@ static void SyncPal (void)
 }
 
 static void Preview (void) { mSent = L5pApply (&mFound) > 0; }
+
+static void Refresh (void) { mCount = L5pProfileList (mNames, L5P_PROFILE_MAX); if (mProf >= (INTN)mCount) mProf = -1; }
 
 static void MoveRow (int dir)
 {
@@ -112,9 +120,19 @@ static void Change (int dir)
       SetTarget (mPalette[v]);
       mPal = v;
       break;
+    case R_PROFILE:
+      if (mCount == 0) return;
+      v = mProf < 0 ? (dir > 0 ? 0 : (INTN)mCount - 1) : mProf + dir;
+      if (v < 0 || v >= (INTN)mCount) return;
+      if (EFI_ERROR (L5pProfileLoad (mNames[v]))) return;
+      Preview ();
+      SyncPal ();
+      mProf = v;                   /* stays selected: it is what is on the keys now */
+      return;
     default:
       return;
   }
+  mProf = -1;                      /* edited by hand, no longer exactly the profile */
   Preview ();
 }
 
@@ -132,6 +150,16 @@ static void Append (CHAR16 *d, const CHAR16 *s)
 {
   while (*d) d++;
   while ((*d++ = *s++) != 0);
+}
+
+static void Msg (BOOLEAN ok, const CHAR16 *a, const CHAR16 *b, const CHAR16 *c)
+{
+  mMsgBuf[0] = 0;
+  Append (mMsgBuf, a);
+  if (b) Append (mMsgBuf, b);
+  if (c) Append (mMsgBuf, c);
+  mMsg   = mMsgBuf;
+  mMsgOk = ok;
 }
 
 static void RgbStr (UINT32 rgb, CHAR16 *out)   /* "#rrggbb" */
@@ -194,7 +222,7 @@ static void Draw (void)
   if (cw > 900 * S) cw = 900 * S;
   cx = (GW - cw) / 2;
   panelH = 18 * S + bh + 8 * S + lh + 14 * S + S + 6 * S + R_COUNT * rh + 8 * S;
-  total  = hh + 16 * S + sh + 14 * S + panelH + 14 * S + tb + 12 * S + lh + 14 * S + lh;
+  total  = hh + 16 * S + sh + 14 * S + panelH + 14 * S + tb + 12 * S + lh + 14 * S + lh + lh + 4 * S;
   y = (GH - total) / 2;
   if (y < m) y = m;
 
@@ -299,15 +327,43 @@ static void Draw (void)
         Pill (sx, py, GTextW (GFR, hex) + 28 * S, ph, hex, FALSE, on);
         break;
       }
+      case R_PROFILE: {
+        INTN avail = cw - 20 * S - 120 * S - 24 * S - 30 * S, px = cx0, used;
+        UINTN k;
+        if (mCount == 0) {
+          GText (cx0, y + (rh - lh) / 2, GFR, L"None yet - press P to save this look as a profile", GP.dim, avail + 30 * S);
+          break;
+        }
+        if (mProf >= 0 && (UINTN)mProf < mFirst) mFirst = (UINTN)mProf;
+        for (;;) {                                   /* scroll so the selected pill is visible */
+          used = 0;
+          for (k = mFirst; mProf >= 0 && k <= (UINTN)mProf; k++) used += GTextW (GFR, mNames[k]) + 36 * S;
+          if (mProf < 0 || used <= avail || mFirst >= (UINTN)mProf) break;
+          mFirst++;
+        }
+        for (k = mFirst; k < mCount; k++) {
+          INTN w = GTextW (GFR, mNames[k]) + 28 * S;
+          if (px + w - cx0 > avail) { GText (px, y + (rh - lh) / 2, GFR, L"...", GP.dim, 0); break; }
+          Pill (px, py, w, ph, mNames[k], (INTN)k == mProf, TRUE);
+          px += w + 8 * S;
+        }
+        break;
+      }
     }
   }
   y = ptop + panelH + 14 * S;
 
   /* toolbar */
   {
-    INTN wr = BtnW (L"Remove saved", TRUE), ws = BtnW (L"Save", TRUE);
+    INTN wr = BtnW (L"Remove saved", TRUE), ws = BtnW (L"Save for boot", TRUE);
+    INTN wp = BtnW (L"Save profile", TRUE), wd = BtnW (L"Delete profile", TRUE);
+    INTN bx = cx + cw - ws;
     Button (cx, y, wr, tb, L"Remove saved", mHasSaved, FALSE, IC_REMOVE);
-    Button (cx + cw - ws, y, ws, tb, L"Save", TRUE, TRUE, IC_SAVE);
+    Button (bx, y, ws, tb, L"Save for boot", TRUE, TRUE, IC_SAVE);
+    bx -= 8 * S + wp;
+    Button (bx, y, wp, tb, L"Save profile", TRUE, FALSE, IC_SAVE);
+    bx -= 8 * S + wd;
+    Button (bx, y, wd, tb, L"Delete profile", mProf >= 0, FALSE, IC_REMOVE);
   }
   y += tb + 12 * S;
 
@@ -316,8 +372,8 @@ static void Draw (void)
     GText (cx + GICON + 8 * S, y, GFR, mMsg, mMsgOk ? GP.green : GP.red, cw - GICON - 8 * S);
   }
   y += lh + 14 * S;
-  GText (cx, y, GFR, L"Up/Down select   Left/Right change   Enter type hex   S save   R remove saved   T theme   Esc quit",
-         GP.dim, cw);
+  GText (cx, y, GFR, L"Up/Down select   Left/Right change   Enter type hex   T theme   Esc quit", GP.dim, cw);
+  GText (cx, y + lh + 4 * S, GFR, L"S save for boot   R remove saved   P save profile   D delete profile", GP.dim, cw);
 }
 
 static EFI_INPUT_KEY GetKey (void)
@@ -330,40 +386,44 @@ static EFI_INPUT_KEY GetKey (void)
   }
 }
 
-/* Hex colour entry in a card over the dimmed screen. Returns FALSE if cancelled. */
-static BOOLEAN AskHex (UINT32 *rgb)
+/* Text entry in a card over the dimmed screen: six hex digits (hex) or a profile name. FALSE if cancelled. */
+static BOOLEAN AskText (BOOLEAN hex, const CHAR16 *title, const CHAR16 *hint, CHAR16 *buf, UINTN max)
 {
-  CHAR16 buf[8];
-  UINTN  n = 6, i;
-  UINT32 cur = Target ();
+  UINTN n = 0, i;
 
-  HexW (cur, 6, buf);
+  while (buf[n]) n++;
   for (;;) {
     INTN    lh = GFR->height, cw = 520 * S, pad = 22 * S, fh = lh + 14 * S, bh = lh + 16 * S;
     INTN    ch = pad + GFB->height + 8 * S + lh + 14 * S + fh + 20 * S + bh + pad;
     INTN    x = (GW - cw) / 2, y = (GH - ch) / 2, yy = y + pad, fw = cw - 2 * pad;
     INTN    wo = BtnW (L"OK", FALSE), wc = BtnW (L"Cancel", FALSE), tw;
-    BOOLEAN ok = n == 6;
+    BOOLEAN ok = hex ? n == 6 : n > 0, exists = FALSE;
     UINT32  v = 0;
     EFI_INPUT_KEY k;
 
-    for (i = 0; ok && i < 6; i++) v = (v << 4) | (UINT32)(buf[i] <= L'9' ? buf[i] - L'0' : (buf[i] | 0x20) - L'a' + 10);
+    if (hex) for (i = 0; ok && i < 6; i++) v = (v << 4) | (UINT32)(buf[i] <= L'9' ? buf[i] - L'0' : (buf[i] | 0x20) - L'a' + 10);
+    else for (i = 0; i < mCount; i++) {
+      UINTN j = 0;
+      while (buf[j] && (buf[j] | 0x20) == (mNames[i][j] | 0x20)) j++;
+      if (!buf[j] && !mNames[i][j]) exists = TRUE;
+    }
 
     Draw ();
     GDim ();
     GRound (x + 4 * S, y + 6 * S, cw, ch, 14 * S, GP.shadow);
     GRound (x, y, cw, ch, 14 * S, GP.panel);
     GIcon (x + pad, yy + (GFB->height - GICON) / 2, IC_INFO, GP.accent);
-    GText (x + pad + GICON + 10 * S, yy, GFB, mTitles[mZone], GP.text, fw - GICON - 10 * S);
+    GText (x + pad + GICON + 10 * S, yy, GFB, title, GP.text, fw - GICON - 10 * S);
     yy += GFB->height + 8 * S;
-    GText (x + pad, yy, GFR, L"Six hex digits, for example ff4000.", GP.dim, fw);
+    GText (x + pad, yy, GFR, exists ? L"A profile with this name exists and will be replaced." : hint,
+           exists ? GP.red : GP.dim, fw);
     yy += lh + 14 * S;
     GRound (x + pad, yy, fw, fh, 6 * S, GP.field);
     GFrame (x + pad, yy, fw, fh, S, GP.accent);
-    tw = GText (x + pad + 10 * S, yy + 7 * S, GFR, L"#", GP.dim, 0);
+    tw = hex ? GText (x + pad + 10 * S, yy + 7 * S, GFR, L"#", GP.dim, 0) : 0;
     tw += GText (x + pad + 10 * S + tw, yy + 7 * S, GFR, buf, GP.text, 0);
     GFill (x + pad + 12 * S + tw, yy + 6 * S, 2 * S, lh + 2 * S, GP.accent);
-    if (ok) GRound (x + pad + fw - 8 * S - (fh - 10 * S), yy + 5 * S, fh - 10 * S, fh - 10 * S, 5 * S, v);
+    if (hex && ok) GRound (x + pad + fw - 8 * S - (fh - 10 * S), yy + 5 * S, fh - 10 * S, fh - 10 * S, 5 * S, v);
     yy += fh + 20 * S;
     {
       INTN bx = x + cw - pad - wo;
@@ -377,14 +437,27 @@ static BOOLEAN AskHex (UINT32 *rgb)
 
     k = GetKey ();
     if (k.ScanCode == SCAN_ESC) return FALSE;
-    if (k.UnicodeChar == CHAR_CARRIAGE_RETURN) { if (ok) { *rgb = v; return TRUE; } continue; }
+    if (k.UnicodeChar == CHAR_CARRIAGE_RETURN) { if (ok) return TRUE; continue; }
     if (k.UnicodeChar == CHAR_BACKSPACE) { if (n) buf[--n] = 0; continue; }
-    if (n < 6 && ((k.UnicodeChar >= L'0' && k.UnicodeChar <= L'9') || (k.UnicodeChar >= L'a' && k.UnicodeChar <= L'f') ||
-                  (k.UnicodeChar >= L'A' && k.UnicodeChar <= L'F'))) {
+    if (n < max && (hex ? ((k.UnicodeChar >= L'0' && k.UnicodeChar <= L'9') || (k.UnicodeChar >= L'a' && k.UnicodeChar <= L'f') ||
+                           (k.UnicodeChar >= L'A' && k.UnicodeChar <= L'F'))
+                        : L5pProfileNameOk (&k.UnicodeChar, 1))) {
       buf[n++] = k.UnicodeChar;
       buf[n]   = 0;
     }
   }
+}
+
+static BOOLEAN AskHex (UINT32 *rgb)
+{
+  CHAR16 buf[8];
+  UINTN  i;
+  UINT32 v = 0;
+  HexW (Target (), 6, buf);
+  if (!AskText (TRUE, mTitles[mZone], L"Six hex digits, for example ff4000.", buf, 6)) return FALSE;
+  for (i = 0; i < 6; i++) v = (v << 4) | (UINT32)(buf[i] <= L'9' ? buf[i] - L'0' : (buf[i] | 0x20) - L'a' + 10);
+  *rgb = v;
+  return TRUE;
 }
 
 EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
@@ -394,6 +467,7 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
 
   L5pInit (SystemTable);
   L5pParseOptions (ImageHandle);
+  L5pProfilesInit (ImageHandle);
   gVerbose  = FALSE;               /* never let debug text scribble over the screen */
   mHasSaved = L5pLoadNvram ();
   memcpy (&original, &gCfg, sizeof (original));
@@ -411,6 +485,7 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
 
   mSent = L5pApplyWithRetry (&mFound, 5) > 0;
   SyncPal ();
+  Refresh ();
 
   while (running) {
     EFI_INPUT_KEY k;
@@ -418,6 +493,7 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
     GPresent ();
     k = GetKey ();
     mMsg = NULL;
+    if (k.UnicodeChar != L'd' && k.UnicodeChar != L'D') mConfirm = -1;
 
     if (k.ScanCode == SCAN_UP) MoveRow (-1);
     else if (k.ScanCode == SCAN_DOWN || k.UnicodeChar == 9) MoveRow (1);
@@ -451,6 +527,44 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
         gBS->Stall (1200000);
         running = FALSE;
       }
+    } else if (k.UnicodeChar == L'p' || k.UnicodeChar == L'P') {
+      CHAR16 name[L5P_NAME_MAX + 1];
+      name[0] = 0;
+      if (mProf >= 0) { UINTN i; for (i = 0; mNames[mProf][i]; i++) { name[i] = mNames[mProf][i]; name[i + 1] = 0; } }
+      if (AskText (FALSE, L"Save profile", L"Letters, digits, - and _ (up to 24). Saved in EFI/OC/RgbProfiles.", name, L5P_NAME_MAX)) {
+        if (EFI_ERROR (L5pProfileSave (name))) {
+          Msg (FALSE, L"Could not write EFI/OC/RgbProfiles. Is the EFI partition writable?", NULL, NULL);
+        } else {
+          UINTN i;
+          Refresh ();
+          mProf = -1;
+          for (i = 0; i < mCount; i++) {
+            UINTN j = 0;
+            while (name[j] && (name[j] | 0x20) == (mNames[i][j] | 0x20)) j++;
+            if (!name[j] && !mNames[i][j]) mProf = (INTN)i;
+          }
+          Msg (TRUE, L"Saved profile ", name, L".");
+        }
+      }
+    } else if (k.UnicodeChar == L'd' || k.UnicodeChar == L'D') {
+      if (mProf >= 0) {
+        if (mConfirm != mProf) {
+          mConfirm = mProf;
+          Msg (FALSE, L"Press D again to delete profile ", mNames[mProf], NULL);
+        } else {
+          CHAR16 gone[L5P_NAME_MAX + 1];
+          UINTN  i;
+          for (i = 0; mNames[mProf][i]; i++) { gone[i] = mNames[mProf][i]; gone[i + 1] = 0; }
+          mConfirm = -1;
+          if (EFI_ERROR (L5pProfileDelete (gone))) {
+            Msg (FALSE, L"Could not delete the profile.", NULL, NULL);
+          } else {
+            mProf = -1;
+            Refresh ();
+            Msg (TRUE, L"Deleted profile ", gone, L".");
+          }
+        }
+      }
     } else if (k.UnicodeChar == L'r' || k.UnicodeChar == L'R') {
       if (mHasSaved) {
         if (EFI_ERROR (L5pDeleteNvram ())) {
@@ -465,6 +579,7 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
           Preview ();
           SyncPal ();
           mRow   = R_EFFECT;
+          mProf  = -1;
           mMsg   = L"Removed. The driver's config.plist Arguments apply from the next boot.";
           mMsgOk = TRUE;
         }
@@ -473,5 +588,6 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
   }
 
   GDone ();
+  L5pProfilesDone ();
   return EFI_SUCCESS;
 }

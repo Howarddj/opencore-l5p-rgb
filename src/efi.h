@@ -31,6 +31,7 @@ typedef VOID              *EFI_EVENT;
 #define EFI_SUCCESS          0
 #define EFI_INVALID_PARAMETER EFIERR(2)
 #define EFI_NOT_FOUND        EFIERR(14)
+#define EFI_DEVICE_ERROR     EFIERR(7)
 
 typedef struct { UINT32 Data1; UINT16 Data2; UINT16 Data3; UINT8 Data4[8]; } EFI_GUID;
 
@@ -296,5 +297,46 @@ struct _EFI_GRAPHICS_OUTPUT_PROTOCOL {
                            UINTN Width, UINTN Height, UINTN Delta);
   EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode;
 };
+
+/* ---- Simple file system ---- */
+#define EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID \
+  { 0x964e5b22, 0x6459, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } }
+
+#define EFI_FILE_MODE_READ    0x0000000000000001ULL
+#define EFI_FILE_MODE_WRITE   0x0000000000000002ULL
+#define EFI_FILE_MODE_CREATE  0x8000000000000000ULL
+#define EFI_FILE_DIRECTORY    0x0000000000000010ULL
+
+typedef struct _EFI_FILE_PROTOCOL EFI_FILE_PROTOCOL;
+struct _EFI_FILE_PROTOCOL {
+  UINT64 Revision;
+  EFI_STATUS (EFIAPI *Open)(EFI_FILE_PROTOCOL *This, EFI_FILE_PROTOCOL **NewHandle, CHAR16 *FileName,
+                            UINT64 OpenMode, UINT64 Attributes);
+  EFI_STATUS (EFIAPI *Close)(EFI_FILE_PROTOCOL *This);
+  EFI_STATUS (EFIAPI *Delete)(EFI_FILE_PROTOCOL *This);
+  EFI_STATUS (EFIAPI *Read)(EFI_FILE_PROTOCOL *This, UINTN *BufferSize, VOID *Buffer);
+  EFI_STATUS (EFIAPI *Write)(EFI_FILE_PROTOCOL *This, UINTN *BufferSize, VOID *Buffer);
+  VOID *GetPosition;
+  VOID *SetPosition;
+  VOID *GetInfo;
+  VOID *SetInfo;
+  EFI_STATUS (EFIAPI *Flush)(EFI_FILE_PROTOCOL *This);
+};
+
+typedef struct _EFI_SIMPLE_FILE_SYSTEM_PROTOCOL EFI_SIMPLE_FILE_SYSTEM_PROTOCOL;
+struct _EFI_SIMPLE_FILE_SYSTEM_PROTOCOL {
+  UINT64 Revision;
+  EFI_STATUS (EFIAPI *OpenVolume)(EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *This, EFI_FILE_PROTOCOL **Root);
+};
+
+/* Directory entries read from a directory handle. */
+typedef struct {
+  UINT64 Size;
+  UINT64 FileSize;
+  UINT64 PhysicalSize;
+  UINT8  Times[48];     /* CreateTime, LastAccessTime, ModificationTime (3 x EFI_TIME) */
+  UINT64 Attribute;
+  CHAR16 FileName[1];
+} EFI_FILE_INFO;
 
 #endif

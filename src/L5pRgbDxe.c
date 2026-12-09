@@ -6,7 +6,8 @@
  * Settings come from, in increasing priority:
  *   1. built-in defaults (static white, brightness 2)
  *   2. Arguments in config.plist -> UEFI -> Drivers
- *   3. settings saved with L5pRgbSetup.efi (NVRAM), unless nvram=off
+ *   3. profile=NAME: the file EFI/OC/RgbProfiles/NAME.cfg
+ *   4. settings saved with L5pRgbSetup.efi (NVRAM), unless nvram=off
  *
  * Arguments, space separated, all optional:
  *   effect=static|breath|smooth|wave-left|wave-right|off   (default static)
@@ -14,6 +15,7 @@
  *   zones=RRGGBB,RRGGBB,RRGGBB,RRGGBB   left -> right
  *   brightness=1|2                      (default 2)
  *   speed=1..4                          for breath/smooth/wave (default 2)
+ *   profile=NAME                        load EFI/OC/RgbProfiles/NAME.cfg
  *   nvram=on|off                        use settings saved by L5pRgbSetup (default on)
  *   pid=XXXX                            also accept this product ID
  *   vid=XXXX                            vendor ID to match (default 048d; testing)
@@ -23,7 +25,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-#include "l5p.h"
+#include "profiles.h"
 
 EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
 {
@@ -33,6 +35,13 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
   L5pInit (SystemTable);
   L5pParseOptions (ImageHandle);
   Print ("L5pRgb: starting\n");
+
+  if (gCfg.Profile[0]) {
+    L5pProfilesInit (ImageHandle);
+    if (EFI_ERROR (L5pProfileLoad (gCfg.Profile))) Print ("L5pRgb: profile not found\n");
+    else Print ("L5pRgb: loaded profile\n");
+    L5pProfilesDone ();
+  }
 
   if (gCfg.UseNvram && L5pLoadNvram ()) Print ("L5pRgb: using settings saved by L5pRgbSetup\n");
 

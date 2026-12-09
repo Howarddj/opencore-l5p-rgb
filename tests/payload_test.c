@@ -1,9 +1,12 @@
 /* Host-side test: argument parsing + payload layout must match
  * 4JX/L5P-Keyboard-RGB driver/src/lib.rs build_payload(). */
 #include "../src/l5p.c"
+#include "../src/profiles.c"
 #include <stdio.h>
 
 static int fails;
+static UINTN strlen_ (const char *s) { UINTN n = 0; while (s[n]) n++; return n; }
+static int streq (const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
 static int L5pGetTheme (void) { return gCfg.Theme; }
 
 static void run (const CHAR16 *args, const UINT8 expect[33], const char *name)
@@ -52,6 +55,31 @@ int main (void)
   printf (L5pGetTheme () == 1 ? "ok   theme=dark\n" : "FAIL theme=dark\n"); fails += L5pGetTheme () != 1;
   L5pParseToken (L"theme=bogus", 11);
   printf (L5pGetTheme () == 1 ? "ok   theme bad value ignored\n" : "FAIL theme bad value\n"); fails += L5pGetTheme () != 1;
+
+  /* profiles: text round trip, comments, and only the lighting keys are honoured */
+  {
+    char   t[160];
+    UINTN  n;
+    const char *hostile = "# note\neffect=breath speed=3 pid=beef nvram=off profile=evil verbose\n"
+                          "zones=00ff00,#112233,ffffff,000001 brightness=1\r\ncolor=zz";
+    L5pSetDefaults (); gVerbose = FALSE;
+    L5pProfileParse (hostile, strlen_ (hostile));
+    n = L5pProfileText (t, sizeof (t));
+    t[n] = 0;
+    int ok = streq (t, "# L5pRgb profile\neffect=breath\nbrightness=1\nspeed=3\nzones=00ff00,112233,ffffff,000001\n")
+             && gCfg.ExtraPid == 0 && gCfg.UseNvram && !gCfg.Profile[0] && !gVerbose;
+    printf (ok ? "ok   profile text + whitelist\n" : "FAIL profile text: %s\n", t); fails += !ok;
+
+    L5pSetDefaults (); L5pProfileParse (t, n);
+    ok = gCfg.Effect == FX_BREATH && gCfg.Speed == 3 && gCfg.Brightness == 1 && L5pGetZone (3) == 1;
+    printf (ok ? "ok   profile round trip\n" : "FAIL profile round trip\n"); fails += !ok;
+
+    L5pSetDefaults (); L5pParseToken (L"profile=Gaming_1", 16);
+    ok = gCfg.Profile[0] == L'G' && gCfg.Profile[7] == L'1' && !gCfg.Profile[8];
+    L5pParseToken (L"profile=../x", 12);   /* bad name: ignored */
+    ok = ok && gCfg.Profile[0] == L'G';
+    printf (ok ? "ok   profile= argument\n" : "FAIL profile= argument\n"); fails += !ok;
+  }
 
   return fails != 0;
 }

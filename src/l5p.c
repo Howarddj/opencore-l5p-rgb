@@ -51,6 +51,7 @@ void L5pSetDefaults (void)
   gCfg.Retries    = 10;
   gCfg.UseNvram   = TRUE;
   gCfg.Theme      = 0;
+  gCfg.Profile[0] = 0;
 }
 
 void L5pInit (EFI_SYSTEM_TABLE *SystemTable)
@@ -154,6 +155,18 @@ static BOOLEAN ParseColour (const CHAR16 *v, UINTN len, UINT32 *rgb)
 
 static const char *mEffectNames[FX_COUNT] = { "static", "breath", "smooth", "wave-left", "wave-right", "off" };
 
+BOOLEAN L5pProfileNameOk (const CHAR16 *n, UINTN len)
+{
+  UINTN i;
+  if (len == 0 || len > L5P_NAME_MAX) return FALSE;
+  for (i = 0; i < len; i++) {
+    CHAR16 c = n[i];
+    if (!((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c == L'_' || c == L'-'))
+      return FALSE;
+  }
+  return TRUE;
+}
+
 const char *L5pEffectName (UINT8 e) { return e < FX_COUNT ? mEffectNames[e] : "?"; }
 
 void L5pParseToken (const CHAR16 *tok, UINTN len)
@@ -201,6 +214,8 @@ void L5pParseToken (const CHAR16 *tok, UINTN len)
   } else if (KeyIs (tok, eq, "theme")) {
     if (KeyIs (val, vlen, "light")) gCfg.Theme = 2;
     else if (KeyIs (val, vlen, "dark")) gCfg.Theme = 1;
+  } else if (KeyIs (tok, eq, "profile")) {
+    if (L5pProfileNameOk (val, vlen)) { memcpy (gCfg.Profile, val, vlen * sizeof (CHAR16)); gCfg.Profile[vlen] = 0; }
   } else if (KeyIs (tok, eq, "nvram")) {
     if (KeyIs (val, vlen, "off") || KeyIs (val, vlen, "0") || KeyIs (val, vlen, "no")) gCfg.UseNvram = FALSE;
     else if (KeyIs (val, vlen, "on") || KeyIs (val, vlen, "1") || KeyIs (val, vlen, "yes")) gCfg.UseNvram = TRUE;

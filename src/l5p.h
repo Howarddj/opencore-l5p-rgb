@@ -11,6 +11,8 @@
 
 enum { FX_STATIC, FX_BREATH, FX_SMOOTH, FX_WAVE_LEFT, FX_WAVE_RIGHT, FX_OFF, FX_COUNT };
 
+#define L5P_NAME_MAX 24   /* longest profile name, in characters */
+
 typedef struct {
   UINT8   Effect;
   UINT8   Speed;       /* 1..4 */
@@ -21,6 +23,7 @@ typedef struct {
   UINT32  Retries;
   BOOLEAN UseNvram;
   UINT8   Theme;       /* setup tool only: 0 = default (dark), 1 = dark, 2 = light */
+  CHAR16  Profile[L5P_NAME_MAX + 1]; /* profile=NAME: file to load from EFI/OC/RgbProfiles, "" if none */
 } L5P_CONFIG;
 
 /* What is stored in NVRAM (variable L5pRgbConfig). */
@@ -50,6 +53,7 @@ void        L5pSetZone (UINTN Zone, UINT32 Rgb);
 UINT32      L5pGetZone (UINTN Zone);
 const char *L5pEffectName (UINT8 Effect);
 void        L5pBuildPayload (UINT8 Payload[33]);
+BOOLEAN     L5pProfileNameOk (const CHAR16 *Name, UINTN Length); /* 1..24 of A-Z a-z 0-9 _ - */
 void        L5pPrintSummary (void);      /* verbose only: effect, brightness, speed, zones */
 
 /* Send the current gCfg to every matching keyboard.
