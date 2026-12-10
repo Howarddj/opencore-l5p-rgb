@@ -27,7 +27,7 @@ tmp = tempfile.mkdtemp()
 esp = os.path.join(tmp, "esp")
 os.mkdir(esp)
 os.makedirs(os.path.join(esp, "EFI", "OC"))   # profiles live next to the OpenCore folder
-for f in ("L5pRgbApp.efi", "L5pRgbSetup.efi"):
+for f in ("L5pRgbApp.efi", "L5pRgbSetup.efi", "L5pRgbTestDrv.efi"):
     shutil.copy(os.path.join(build, f), esp)
 shutil.copy(vars_src, os.path.join(tmp, "vars.fd"))
 
@@ -52,6 +52,10 @@ script = [
     "echo ==6",
     "ls fs0:\\EFI\\OC\\RgbProfiles",
     f"L5pRgbApp.efi verbose {T} nvram=off profile=Test1",
+    "echo ==7",
+    "load fs0:\\L5pRgbTestDrv.efi",
+    "stall 3000000",
+    "dmpstore -guid 7C3E5A21-4B8D-4F6A-9E2C-3D1B5A6C8F43 L5pTicks",
     "echo ==end",
     "reset -s",
 ]
@@ -184,11 +188,15 @@ results = [
     expect("3p", "using settings saved", present=False),
     expect("6", "Test1.cfg", present=False),
     expect("6", "profile not found"),
+    expect("7", "animating until the OS starts"),
     expect("6", DEFAULT),
 ]
+ticks = sections.get("7", "").count("failed, status")   # one line per frame sent
+print(("ok  " if ticks >= 8 else "FAIL"), f"[7] resident driver kept sending frames ({ticks})")
+results.append(ticks >= 8)
 print(("ok  " if "end" in sections else "FAIL"), "[end] shell script finished")
 results.append("end" in sections)
-if not all(results):
+if not all(results) or os.environ.get("L5P_DEBUG"):
     print(out)
 shutil.rmtree(tmp, ignore_errors=True)
 sys.exit(0 if all(results) else 1)

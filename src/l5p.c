@@ -51,6 +51,7 @@ void L5pSetDefaults (void)
   gCfg.ExtraPid   = 0;
   gCfg.Retries    = 10;
   gCfg.UseNvram   = TRUE;
+  gCfg.Animate    = TRUE;
   gCfg.Theme      = 0;
   gCfg.Profile[0] = 0;
 }
@@ -219,6 +220,9 @@ void L5pParseToken (const CHAR16 *tok, UINTN len)
     else if (KeyIs (val, vlen, "dark")) gCfg.Theme = 1;
   } else if (KeyIs (tok, eq, "profile")) {
     if (L5pProfileNameOk (val, vlen)) { memcpy (gCfg.Profile, val, vlen * sizeof (CHAR16)); gCfg.Profile[vlen] = 0; }
+  } else if (KeyIs (tok, eq, "animate")) {
+    if (KeyIs (val, vlen, "off") || KeyIs (val, vlen, "0") || KeyIs (val, vlen, "no")) gCfg.Animate = FALSE;
+    else if (KeyIs (val, vlen, "on") || KeyIs (val, vlen, "1") || KeyIs (val, vlen, "yes")) gCfg.Animate = TRUE;
   } else if (KeyIs (tok, eq, "nvram")) {
     if (KeyIs (val, vlen, "off") || KeyIs (val, vlen, "0") || KeyIs (val, vlen, "no")) gCfg.UseNvram = FALSE;
     else if (KeyIs (val, vlen, "on") || KeyIs (val, vlen, "1") || KeyIs (val, vlen, "yes")) gCfg.UseNvram = TRUE;

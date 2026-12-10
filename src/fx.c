@@ -20,6 +20,8 @@ static UINT32 Rnd (void)
   return mRng;
 }
 
+BOOLEAN L5pIsAuto (UINT8 e) { return L5pIsSoft (e) && e != FX_KEYFADE && e != FX_RIPPLE; }
+
 void L5pFxReset (void)
 {
   UINTN i;

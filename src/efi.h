@@ -347,7 +347,12 @@ typedef struct {
   { 0x8D59D32B, 0xC655, 0x4AE9, { 0x9B, 0x15, 0xF2, 0x59, 0x04, 0x99, 0x2A, 0x43 } }
 
 #define EVT_TIMER      0x80000000u
-#define TimerRelative  1
+#define TimerPeriodic  1
+#define TimerRelative  2
+#define TimerCancel    0
+#define EVT_NOTIFY_SIGNAL 0x00000200u
+#define EVT_SIGNAL_EXIT_BOOT_SERVICES 0x00000201u
+#define TPL_CALLBACK   8
 
 typedef struct { UINT64 ResolutionX, ResolutionY, ResolutionZ; BOOLEAN LeftButton, RightButton; } EFI_SIMPLE_POINTER_MODE;
 typedef struct { INT32 RelativeMovementX, RelativeMovementY, RelativeMovementZ; BOOLEAN LeftButton, RightButton; } EFI_SIMPLE_POINTER_STATE;

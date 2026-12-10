@@ -26,6 +26,7 @@ typedef struct {
   UINT16  ExtraPid;
   UINT32  Retries;
   BOOLEAN UseNvram;
+  BOOLEAN Animate;     /* driver: keep an animated effect running until the OS takes over (default on) */
   UINT8   Theme;       /* setup tool only: 0 = default (dark), 1 = dark, 2 = light */
   CHAR16  Profile[L5P_NAME_MAX + 1]; /* profile=NAME: file to load from EFI/OC/RgbProfiles, "" if none */
 } L5P_CONFIG;

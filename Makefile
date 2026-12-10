@@ -27,8 +27,20 @@ $(SETUP): build/L5pRgbSetup.o build/gfx.o build/l5p.o build/fx.o build/profiles.
 
 # The UEFI Shell refuses to start driver images, so the same driver code is
 # also linked as an application for testing from OpenShell / QEMU.
-$(APP): build/L5pRgbDxe.o build/l5p.o build/fx.o build/profiles.o
+build/L5pRgbApp.o: src/L5pRgbDxe.c src/efi.h src/l5p.h src/fx.h src/profiles.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -DL5P_APP -c $< -o $@
+
+$(APP): build/L5pRgbApp.o build/l5p.o build/fx.o build/profiles.o
 	$(LD) -subsystem:efi_application $(LDBASE) -out:$@ $^
+
+# Test-only driver: arguments compiled in, so the Shell's `load` can start it (see tests/qemu_test.py).
+TESTDRV := build/L5pRgbTestDrv.efi
+build/L5pRgbTest.o: src/L5pRgbDxe.c src/efi.h src/l5p.h src/fx.h src/profiles.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) '-DL5P_TEST_ARGS=L"verbose nvram=off vid=0627 pid=0001 effect=disco speed=4"' -c $< -o $@
+$(TESTDRV): build/L5pRgbTest.o build/l5p.o build/fx.o build/profiles.o
+	$(LD) -subsystem:efi_boot_service_driver $(LDBASE) -out:$@ $^
 
 app: $(APP)
 
@@ -40,7 +52,7 @@ test:
 
 # Boots OVMF in QEMU and drives both binaries from the UEFI Shell.
 # Arch: sudo pacman -S qemu-system-x86 edk2-ovmf   (pass OVMF paths if they differ)
-qemu-test: all
+qemu-test: all $(TESTDRV)
 	python3 tests/qemu_test.py build $(OVMF_CODE) $(OVMF_VARS)
 
 # Clicks through the setup screen with a USB mouse; needs OpenCore's UsbMouseDxe.efi from a release zip:
