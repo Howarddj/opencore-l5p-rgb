@@ -110,13 +110,13 @@ def click():
     time.sleep(0.8)
 
 
-# 1280x800 layout at 1x: pill and button centres
-moveto(362, 549); click()              # Profile row: the Gaming pill (green on all zones)
-moveto(448, 321); click()              # Effect: Breath
-moveto(358, 397); click()              # Brightness: Low
-moveto(530, 227); click()              # the preview block of zone 2: edit that zone only
-moveto(342, 511); click()              # Colour: red swatch
-moveto(1012, 607); click()             # Save for boot
+# 1280x800 layout (Effect, Animated and Reactive rows) at 1x: pill and button centres
+moveto(362, 568); click()              # Profile row: the Gaming pill (green on all zones)
+moveto(448, 302); click()              # Effect: Breath
+moveto(358, 416); click()              # Brightness: Low
+moveto(530, 208); click()              # the preview block of zone 2: edit that zone only
+moveto(342, 530); click()              # Colour: red swatch
+moveto(1012, 626); click()             # Save for boot
 
 for _ in range(240):
     if "==end" in log():

@@ -7,6 +7,8 @@ UINT8  gL5pFrame[12];
 static BOOLEAN mInit;
 static UINT32  mRng, mLvl[4], mTgt[4], mLastStep, mNextFlash, mFlashAt, mFlashMask, mBeat;
 static UINT8   mDisco[12];
+static UINT32  mPulse[4], mRipT[4], mRipZ[4], mRipN, mNextDrop;
+#define NONE 0xFFFFFFFFu
 
 BOOLEAN L5pIsSoft (UINT8 e) { return e >= FX_RAINBOW && e < FX_COUNT; }
 
@@ -30,6 +32,41 @@ void L5pFxReset (void)
   mBeat      = 0xFFFFFFFFu;
   for (i = 0; i < 4; i++) { mLvl[i] = mTgt[i] = 150 + 25 * (UINT32)i; }
   memset (mDisco, 0, sizeof (mDisco));
+  for (i = 0; i < 4; i++) { mPulse[i] = NONE; mRipT[i] = NONE; mRipZ[i] = 0; }
+  mRipN = 0;
+  mNextDrop = 600;
+}
+
+static void Ripple (UINT32 t, UINTN zone)
+{
+  mRipT[mRipN & 3] = t;
+  mRipZ[mRipN & 3] = (UINT32)zone;
+  mRipN++;
+}
+
+void L5pFxKey (UINT32 t, UINTN zone)
+{
+  if (!mInit) L5pFxReset ();
+  if (zone > 3) zone = 3;
+  mPulse[zone] = t;
+  Ripple (t, zone);
+}
+
+/* strength 0..255 of the rings in zone z: each ring moves one zone per step and fades with age and distance */
+static UINT32 Rings (UINT32 t, UINTN z, UINT32 step)
+{
+  UINT32 best = 0, i;
+  for (i = 0; i < 4; i++) {
+    UINT32 d, e, env;
+    if (mRipT[i] == NONE) continue;
+    d = mRipZ[i] > z ? (UINT32)(mRipZ[i] - z) : (UINT32)(z - mRipZ[i]);
+    if (t < mRipT[i] + d * step) continue;
+    e = t - mRipT[i] - d * step;
+    if (e >= 700) continue;
+    env = 255 * (700 - e) / 700 * (5 - d) / 5;
+    if (env > best) best = env;
+  }
+  return best;
 }
 
 static void Put (UINT8 *rgb, UINTN z, UINT32 r, UINT32 g, UINT32 b)
@@ -134,6 +171,42 @@ void L5pFxFrame (UINT32 t, UINT8 rgb[12])
       for (z = 0; z < 4; z++) {
         UINT32 m = (z & 1) ? 1000 - k : k;      /* 0 = red, 1000 = green */
         Put (rgb, z, 255 - m * 255 / 1000, m * 200 / 1000, 0);
+      }
+      break;
+    }
+
+    case FX_KEYFADE: {                       /* dark until a key is pressed; the zone lights up and fades out */
+      UINT32 dur = 1800 - 350 * (sp - 1);
+      for (z = 0; z < 4; z++) {
+        UINT32 env = 0, c;
+        if (mPulse[z] != NONE && t - mPulse[z] < dur) env = 255 * (dur - (t - mPulse[z])) / dur;
+        env = env * env / 255;
+        for (c = 0; c < 3; c++) {
+          UINT32 col = gCfg.Rgb[z * 3 + c], idle = col * 8 / 100;
+          rgb[z * 3 + c] = (UINT8)(idle + (col - idle) * env / 255);
+        }
+      }
+      break;
+    }
+
+    case FX_RIPPLE:                          /* a key press sends a ring out to the neighbouring zones */
+    case FX_RAINDROP: {                      /* the same, from random drops of water, no key needed */
+      UINT32 step = 260 - 40 * sp;
+      if (gCfg.Effect == FX_RAINDROP && t >= mNextDrop) {
+        Ripple (t, Rnd () % 4);
+        mNextDrop = t + (1500 + Rnd () % 2500) / sp;
+      }
+      for (z = 0; z < 4; z++) {
+        UINT32 env = Rings (t, z, step), c;
+        if (gCfg.Effect == FX_RAINDROP) {
+          UINT32 w = env > 200 ? (env - 200) * 255 / 55 : 0;       /* white-hot centre of a fresh drop */
+          Put (rgb, z, 0 + w, 10 + env * 130 / 255 + w, 30 + env * 225 / 255);
+        } else {
+          for (c = 0; c < 3; c++) {
+            UINT32 col = gCfg.Rgb[z * 3 + c], idle = col * 8 / 100;
+            rgb[z * 3 + c] = (UINT8)(idle + (col - idle) * env / 255);
+          }
+        }
       }
       break;
     }

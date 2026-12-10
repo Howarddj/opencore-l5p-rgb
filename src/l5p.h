@@ -11,7 +11,9 @@
 
 enum { FX_STATIC, FX_BREATH, FX_SMOOTH, FX_WAVE_LEFT, FX_WAVE_RIGHT, FX_OFF,
        /* animated, played by the host, see fx.h */
-       FX_RAINBOW, FX_HEARTBEAT, FX_FIRE, FX_LIGHTNING, FX_DISCO, FX_CHRISTMAS, FX_COUNT };
+       FX_RAINBOW, FX_HEARTBEAT, FX_FIRE, FX_LIGHTNING, FX_DISCO, FX_CHRISTMAS,
+       /* reactive: also animated, and flashed by key presses in the setup tool */
+       FX_KEYFADE, FX_RIPPLE, FX_RAINDROP, FX_COUNT };
 
 #define L5P_NAME_MAX 24   /* longest profile name, in characters */
 

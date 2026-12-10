@@ -155,7 +155,8 @@ static BOOLEAN ParseColour (const CHAR16 *v, UINTN len, UINT32 *rgb)
 }
 
 static const char *mEffectNames[FX_COUNT] = { "static", "breath", "smooth", "wave-left", "wave-right", "off",
-                                           "rainbow", "heartbeat", "fire", "lightning", "disco", "christmas" };
+                                           "rainbow", "heartbeat", "fire", "lightning", "disco", "christmas",
+                                           "keyfade", "ripple", "raindrop" };
 
 BOOLEAN L5pProfileNameOk (const CHAR16 *n, UINTN len)
 {

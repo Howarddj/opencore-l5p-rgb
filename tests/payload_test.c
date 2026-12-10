@@ -91,6 +91,7 @@ int main (void)
       L5pSetDefaults (); gCfg.Effect = (UINT8)e; L5pFxReset ();
       L5pFxFrame (0, f);
       memcpy (g, f, 12);
+      L5pFxKey (500, 1);                       /* reactive effects need a key press */
       for (t = 0; t < 20000; t += 50) { L5pFxFrame (t, f); if (memcmp_ (f, g, 12)) changed = 1; }
       if (!changed) { printf ("FAIL %s never changes\n", L5pEffectName ((UINT8)e)); fails++; bad = 1; }
       changed = 0;

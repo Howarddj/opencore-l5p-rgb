@@ -75,7 +75,7 @@ To check yours on Linux, run `lsusb | grep 048d`. If nothing is listed, your key
 
 You can also use ProperTree's *OC Snapshot* to add both entries. Afterwards, set `TextMode` to `true` on the tool.
 
-The setup screen needs a graphics output of at least 800x660. On a smaller screen it prints a message and exits.
+The setup screen needs a graphics output of at least 800x700. On a smaller screen it prints a message and exits.
 
 ## Setup screen
 
@@ -143,13 +143,25 @@ The keyboard firmware has only four effects of its own (static, breath, smooth, 
 
 Limits: the animation runs only while the setup screen is open, because the boot driver cannot keep a timer running into the OS. If you *Save for boot* (or use `effect=fire` in the driver's `Arguments`, or a profile), the keyboard gets the first frame of the effect as a still picture at boot. For an effect that keeps moving at boot, use Breath, Smooth or a Wave. Quitting the tool also restores the boot look.
 
+### Reactive effects
+
+Modelled on the Razer Chroma effects of the same names: the keyboard stays dim and lights up when you press a key. The setup tool listens for key presses and maps each key to the zone it sits over (its column on a QWERTY layout, spread across the four zones).
+
+| Effect | What it does | Uses |
+|---|---|---|
+| Key fade | the zone lights up in its colour and fades out | speed (higher = faster fade), colours |
+| Ripple | a ring spreads from the zone you pressed to its neighbours | speed, colours |
+| Raindrop | like Ripple, but random drops of water start the rings, no key needed (blue) | speed |
+
+Any key counts, including the ones that also drive the screen. These work only while the tool is open, because UEFI has no key-press hook the boot driver could use once it exits. At boot you get the dim idle frame (Key fade, Ripple) or a calm blue (Raindrop).
+
 ## Arguments
 
 All arguments are optional and separated by spaces.
 
 | Argument | Values | Default |
 |---|---|---|
-| `effect=` | `static`, `breath`, `smooth`, `wave-left`, `wave-right`, `off`, or an animated one: `rainbow`, `heartbeat`, `fire`, `lightning`, `disco`, `christmas` | `static` |
+| `effect=` | `static`, `breath`, `smooth`, `wave-left`, `wave-right`, `off`, or an animated one: `rainbow`, `heartbeat`, `fire`, `lightning`, `disco`, `christmas`, `keyfade`, `ripple`, `raindrop` | `static` |
 | `color=` | `RRGGBB`: one colour for all four zones | `ffffff` |
 | `zones=` | `RRGGBB,RRGGBB,RRGGBB,RRGGBB`, from left to right | – |
 | `brightness=` | `1` or `2` | `2` |
@@ -161,7 +173,7 @@ All arguments are optional and separated by spaces.
 | `retries=` | number of 100 ms retries while waiting for USB, if the keyboard isn't found yet | `10` |
 | `verbose` | print progress to the screen | off |
 
-`color` and `zones` affect `static`, `breath`, `heartbeat` and `lightning`. `smooth` and the wave effects always use the controller's built-in rainbow.
+`color` and `zones` affect `static`, `breath`, `heartbeat`, `lightning`, `keyfade` and `ripple`. `smooth` and the wave effects always use the controller's built-in rainbow.
 
 Examples:
 
@@ -177,7 +189,7 @@ effect=off
 - **Nothing changes:** the driver's output scrolls past before the boot picker appears, so test it from OpenShell instead. Copy `L5pRgbApp.efi` (from `make app` or the CI artifact) next to `OpenShell.efi`, start the shell, and run `fs0:\EFI\OC\Tools\L5pRgbApp.efi verbose color=ff0000`. If you see `no supported keyboard found`, set `retries=30`, or check that `UEFI → ConnectDrivers` is `true`.
 - **`rejected the report`:** your keyboard uses a different protocol. Please open an issue and include your `lsusb` output.
 - **The setup screen says "Saving to NVRAM failed":** set `NVRAM → WriteFlash` to `true`.
-- **The setup screen doesn't appear or shows text only:** set `TextMode` to `true` on the tool entry, and check that the screen is at least 800x660.
+- **The setup screen doesn't appear or shows text only:** set `TextMode` to `true` on the tool entry, and check that the screen is at least 800x700.
 - **"Could not write EFI/OC/RgbProfiles":** the EFI partition is read-only or the tool couldn't find it. The tool looks on the volume it was started from, then on every other FAT volume that has `EFI/OC`.
 - **The colour resets when macOS starts:** something in macOS is sending its own report. Nothing in a standard OpenCore setup does that.
 - The driver always returns success, so a missing keyboard can never stop your Mac from booting.

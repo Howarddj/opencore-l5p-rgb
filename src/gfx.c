@@ -45,7 +45,7 @@ BOOLEAN GInit (UINT32 theme)
 
   GW = Gop->Mode->Info->HorizontalResolution;
   GH = Gop->Mode->Info->VerticalResolution;
-  if (GW < 800 || GH < 660) return FALSE;
+  if (GW < 800 || GH < 700) return FALSE;
 
   GS  = (GW >= 1900 && GH >= 1150) ? 2 : 1;
   GFR = GS == 2 ? &Reg30 : &Reg15;

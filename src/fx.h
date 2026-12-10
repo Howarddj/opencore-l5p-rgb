@@ -13,6 +13,7 @@ extern UINT32 gL5pTimeMs;     /* animation clock, set by the caller before each 
 extern UINT8  gL5pFrame[12];  /* colours of the last frame built for a software effect */
 
 BOOLEAN L5pIsSoft (UINT8 Effect);
+void    L5pFxKey (UINT32 Ms, UINTN Zone);          /* a key was pressed over Zone 0..3 (key fade, ripple) */
 void    L5pFxReset (void);                         /* restart the animation and its random generator */
 void    L5pFxFrame (UINT32 Ms, UINT8 Rgb[12]);     /* colours of gCfg.Effect at time Ms (Ms must not go backwards) */
 
