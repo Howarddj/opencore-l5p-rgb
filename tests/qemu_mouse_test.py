@@ -111,12 +111,12 @@ def click():
 
 
 # 1280x800 layout at 1x: pill and button centres
-moveto(362, 530); click()              # Profile row: the Gaming pill (green on all zones)
-moveto(448, 340); click()              # Effect: Breath
-moveto(358, 378); click()              # Brightness: Low
-moveto(530, 246); click()              # the preview block of zone 2: edit that zone only
-moveto(342, 492); click()              # Colour: red swatch
-moveto(1012, 588); click()             # Save for boot
+moveto(362, 549); click()              # Profile row: the Gaming pill (green on all zones)
+moveto(448, 321); click()              # Effect: Breath
+moveto(358, 397); click()              # Brightness: Low
+moveto(530, 227); click()              # the preview block of zone 2: edit that zone only
+moveto(342, 511); click()              # Colour: red swatch
+moveto(1012, 607); click()             # Save for boot
 
 for _ in range(240):
     if "==end" in log():
