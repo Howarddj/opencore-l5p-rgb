@@ -10,6 +10,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "profiles.h"
+#include "fx.h"
 #include "gfx.h"
 
 #define S GS
@@ -21,14 +22,15 @@
 #define UI_FOCUS  0xF004   /* row: click anywhere else on a row */
 #define UI_HEX    0xF005   /* the hex pill: type a colour */
 
-enum { R_EFFECT, R_BRIGHT, R_SPEED, R_ZONE, R_COLOUR, R_PROFILE, R_COUNT };
+enum { R_EFFECT, R_SOFT, R_BRIGHT, R_SPEED, R_ZONE, R_COLOUR, R_PROFILE, R_COUNT };
 
-static const CHAR16 *mEffects[FX_COUNT] = { L"Static", L"Breath", L"Smooth", L"Wave left", L"Wave right", L"Off" };
+static const CHAR16 *mEffects[FX_OFF + 1] = { L"Static", L"Breath", L"Smooth", L"Wave left", L"Wave right", L"Off" };
+static const CHAR16 *mSoft[FX_COUNT - FX_RAINBOW] = { L"Rainbow", L"Heartbeat", L"Fire", L"Lightning", L"Disco", L"Christmas" };
 static const CHAR16 *mLevels[2]         = { L"Low", L"High" };
 static const CHAR16 *mSpeeds[4]         = { L"1", L"2", L"3", L"4" };
 static const CHAR16 *mZones[5]          = { L"All", L"Zone 1", L"Zone 2", L"Zone 3", L"Zone 4" };
 static const CHAR16 *mTitles[5]         = { L"All zones", L"Zone 1 (left)", L"Zone 2", L"Zone 3", L"Zone 4 (right)" };
-static const CHAR16 *mRowLabels[R_COUNT] = { L"Effect", L"Brightness", L"Speed", L"Zone", L"Colour", L"Profile" };
+static const CHAR16 *mRowLabels[R_COUNT] = { L"Effect", L"Animated", L"Brightness", L"Speed", L"Zone", L"Colour", L"Profile" };
 
 #define PAL_N 10
 static const UINT32 mPalette[PAL_N] = {
@@ -50,7 +52,10 @@ static BOOLEAN       mMsgOk;
 /* --------------------------------------------------------------------- */
 /* state                                                                 */
 /* --------------------------------------------------------------------- */
-static BOOLEAN UsesColour (void) { return gCfg.Effect == FX_STATIC || gCfg.Effect == FX_BREATH; }
+static BOOLEAN UsesColour (void)
+{
+  return gCfg.Effect == FX_STATIC || gCfg.Effect == FX_BREATH || gCfg.Effect == FX_HEARTBEAT || gCfg.Effect == FX_LIGHTNING;
+}
 static BOOLEAN UsesSpeed (void)  { return gCfg.Effect != FX_STATIC && gCfg.Effect != FX_OFF; }
 
 static BOOLEAN RowOn (UINTN r)
@@ -82,7 +87,12 @@ static void SyncPal (void)
   for (i = 0; i < PAL_N; i++) if (mPalette[i] == Target ()) mPal = (INTN)i;
 }
 
-static void Preview (void) { mSent = L5pApply (&mFound) > 0; }
+static void Preview (void)
+{
+  static UINT8 last = 0xFF;
+  if (gCfg.Effect != last) { last = gCfg.Effect; gL5pTimeMs = 0; L5pFxReset (); }   /* new effect: start it from the top */
+  mSent = L5pApply (&mFound) > 0;
+}
 
 static void Refresh (void) { mCount = L5pProfileList (mNames, L5P_PROFILE_MAX); if (mProf >= (INTN)mCount) mProf = -1; }
 
@@ -101,8 +111,13 @@ static void Change (int dir)
   INTN v;
   switch (mRow) {
     case R_EFFECT:
-      v = gCfg.Effect + dir;
-      if (v < 0 || v >= FX_COUNT) return;
+      v = gCfg.Effect > FX_OFF ? (dir > 0 ? 0 : FX_OFF) : gCfg.Effect + dir;
+      if (v < 0 || v > FX_OFF) return;
+      gCfg.Effect = (UINT8)v;
+      break;
+    case R_SOFT:
+      v = gCfg.Effect < FX_RAINBOW ? (dir > 0 ? FX_RAINBOW : FX_COUNT - 1) : gCfg.Effect + dir;
+      if (v < FX_RAINBOW || v >= FX_COUNT) return;
       gCfg.Effect = (UINT8)v;
       break;
     case R_BRIGHT:
@@ -225,6 +240,7 @@ static void Draw (void)
   INTN   cw = GW - 2 * m, cx, y, x, i;
   INTN   hh = lh + 10 * S, sh = lh + 14 * S, bh = 56 * S, rh = lh + 20 * S, tb = lh + 16 * S, pad = 18 * S;
   INTN   panelH, total, ptop, ix, iw, gap = 10 * S, bw, ph = lh + 12 * S;
+  BOOLEAN soft = L5pIsSoft (gCfg.Effect);
   BOOLEAN rainbow = gCfg.Effect == FX_SMOOTH || gCfg.Effect == FX_WAVE_LEFT || gCfg.Effect == FX_WAVE_RIGHT;
   CHAR16 t[64], hex[16];
   UINTN  z, r;
@@ -279,7 +295,7 @@ static void Draw (void)
   y  = ptop + 18 * S;
   for (z = 0; z < 4; z++) {
     INTN   bx = ix + (INTN)z * (bw + gap);
-    UINT32 c  = L5pGetZone (z);
+    UINT32 c  = soft ? ((UINT32)gL5pFrame[z * 3] << 16 | (UINT32)gL5pFrame[z * 3 + 1] << 8 | gL5pFrame[z * 3 + 2]) : L5pGetZone (z);
     if (UsesColour ()) GHit (bx, y, bw, bh, UI_ZONE, (CHAR16)(z + 1));
     if (UsesColour () && (mZone == 0 || mZone == z + 1)) {   /* ring round the zones being edited */
       GRound (bx - 3 * S, y - 3 * S, bw + 6 * S, bh + 6 * S, 13 * S, GP.accent);
@@ -312,7 +328,8 @@ static void Draw (void)
     if (on) GHit (cx + 6 * S, y, cw - 12 * S, rh, UI_FOCUS, (CHAR16)r);
     GText (cx + 20 * S, y + (rh - lh) / 2, GFR, mRowLabels[r], !on ? GP.dis : foc ? GP.text : GP.dim, 0);
     switch (r) {
-      case R_EFFECT: Pills (cx0, py, mEffects, FX_COUNT, gCfg.Effect, TRUE, r); break;
+      case R_EFFECT: Pills (cx0, py, mEffects, FX_OFF + 1, gCfg.Effect, TRUE, r); break;
+      case R_SOFT:   Pills (cx0, py, mSoft, FX_COUNT - FX_RAINBOW, soft ? (UINTN)gCfg.Effect - FX_RAINBOW : 99, TRUE, r); break;
       case R_BRIGHT: Pills (cx0, py, mLevels, 2, (UINTN)gCfg.Brightness - 1, TRUE, r); break;
       case R_SPEED:  Pills (cx0, py, mSpeeds, 4, (UINTN)gCfg.Speed - 1, on, r); break;
       case R_ZONE:   Pills (cx0, py, mZones, 5, mZone, on, r); break;
@@ -400,6 +417,8 @@ static void Draw (void)
 }
 
 static EFI_INPUT_KEY GetKey (void) { return GKey (); }
+#define FRAME_MS 80
+static BOOLEAN soft_now (void) { return L5pIsSoft (gCfg.Effect); }
 
 /* Text entry in a card over the dimmed screen: six hex digits (hex) or a profile name. FALSE if cancelled. */
 static BOOLEAN AskText (BOOLEAN hex, const CHAR16 *title, const CHAR16 *hint, CHAR16 *buf, UINTN max)
@@ -493,7 +512,7 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
 
   if (!GInit (mTheme)) {
     EFI_INPUT_KEY k;
-    gST->ConOut->OutputString (gST->ConOut, L"L5pRgbSetup needs a graphics screen of at least 800x560.\r\n");
+    gST->ConOut->OutputString (gST->ConOut, L"L5pRgbSetup needs a graphics screen of at least 800x660.\r\n");
     gST->ConOut->OutputString (gST->ConOut, L"Use the driver's Arguments in config.plist instead. Press any key.\r\n");
     k = GetKey ();
     (void)k;
@@ -509,7 +528,12 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
     EFI_INPUT_KEY k;
     Draw ();
     GPresent ();
-    k = GetKey ();
+    k = soft_now () ? GKeyWait (FRAME_MS) : GetKey ();
+    if (k.ScanCode == 0xF0FE) {                            /* animation tick */
+      gL5pTimeMs += FRAME_MS;
+      Preview ();
+      continue;
+    }
     if (k.ScanCode == 0xF0FF) continue;                     /* pointer seen for the first time: redraw only */
     mMsg = NULL;
     if (k.ScanCode >= UI_SET && k.ScanCode <= UI_HEX) {      /* a click on the screen */
@@ -522,7 +546,10 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
       } else if (code == UI_SET) {
         UINTN r = val >> 8, v = val & 255;
         mRow = r;
-        if (r == R_EFFECT)      Change ((int)v - (int)gCfg.Effect);
+        if (r == R_EFFECT || r == R_SOFT) {
+          gCfg.Effect = (UINT8)(r == R_SOFT ? FX_RAINBOW + v : v);
+          mProf = -1; Preview ();
+        }
         else if (r == R_BRIGHT) Change ((int)v + 1 - (int)gCfg.Brightness);
         else if (r == R_SPEED)  Change ((int)v + 1 - (int)gCfg.Speed);
         else if (r == R_ZONE)   Change ((int)v - (int)mZone);
@@ -546,6 +573,7 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
     else if (k.ScanCode == SCAN_ESC || k.UnicodeChar == L'q' || k.UnicodeChar == L'Q') {
       BOOLEAN f;
       memcpy (&gCfg, &original, sizeof (gCfg));    /* put the keyboard back how it boots */
+      gL5pTimeMs = 0; L5pFxReset ();               /* an animated effect boots as its first frame */
       L5pApply (&f);
       running = FALSE;
     } else if (k.UnicodeChar == L't' || k.UnicodeChar == L'T') {

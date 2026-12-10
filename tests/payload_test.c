@@ -2,11 +2,13 @@
  * 4JX/L5P-Keyboard-RGB driver/src/lib.rs build_payload(). */
 #include "../src/l5p.c"
 #include "../src/profiles.c"
+#include "../src/fx.c"
 #include <stdio.h>
 
 static int fails;
 static UINTN strlen_ (const char *s) { UINTN n = 0; while (s[n]) n++; return n; }
 static int streq (const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
+static int memcmp_ (const UINT8 *a, const UINT8 *b, int n) { while (n--) if (*a++ != *b++) return 1; return 0; }
 static int L5pGetTheme (void) { return gCfg.Theme; }
 
 static void run (const CHAR16 *args, const UINT8 expect[33], const char *name)
@@ -81,5 +83,38 @@ int main (void)
     printf (ok ? "ok   profile= argument\n" : "FAIL profile= argument\n"); fails += !ok;
   }
 
+    /* animated effects */
+  {
+    UINT8 f[12], g[12]; UINT32 t; int bad = 0, changed = 0; UINTN i;
+    UINT8 p[33];
+    for (int e = FX_RAINBOW; e < FX_COUNT; e++) {
+      L5pSetDefaults (); gCfg.Effect = (UINT8)e; L5pFxReset ();
+      L5pFxFrame (0, f);
+      memcpy (g, f, 12);
+      for (t = 0; t < 20000; t += 50) { L5pFxFrame (t, f); if (memcmp_ (f, g, 12)) changed = 1; }
+      if (!changed) { printf ("FAIL %s never changes\n", L5pEffectName ((UINT8)e)); fails++; bad = 1; }
+      changed = 0;
+      gL5pTimeMs = 0; L5pFxReset (); L5pBuildPayload (p);
+      if (p[2] != 0x01 || p[1] != 0x16) { printf ("FAIL %s payload mode\n", L5pEffectName ((UINT8)e)); fails++; bad = 1; }
+      if (!bad) printf ("ok   animated %s moves and is sent as static\n", L5pEffectName ((UINT8)e));
+      bad = 0;
+    }
+    /* christmas starts red/green/red/green */
+    L5pSetDefaults (); gCfg.Effect = FX_CHRISTMAS; L5pFxReset (); L5pFxFrame (0, f);
+    if (f[0] == 255 && f[1] == 0 && f[4] == 200 && f[6] == 255) printf ("ok   christmas frame 0\n");
+    else { printf ("FAIL christmas frame 0\n"); fails++; }
+    /* heartbeat keeps the zone colours (pure red stays pure red) */
+    L5pSetDefaults (); gCfg.Effect = FX_HEARTBEAT; L5pSetZone (0, 0xFF0000); L5pFxReset ();
+    for (t = 0, i = 0; t < 3000; t += 20) { L5pFxFrame (t, f); if (f[1] || f[2]) i = 1; }
+    if (!i) printf ("ok   heartbeat keeps hue\n"); else { printf ("FAIL heartbeat hue\n"); fails++; }
+    /* names round trip through the parser */
+    for (int e = FX_RAINBOW; e < FX_COUNT; e++) {
+      CHAR16 w[32]; UINTN n = 0; const char *nm = L5pEffectName ((UINT8)e);
+      L5pSetDefaults (); while (nm[n]) { w[n] = (CHAR16)nm[n]; n++; } w[n] = 0;
+      { CHAR16 tok[48] = L"effect="; UINTN k = 7, j; for (j = 0; j <= n; j++) tok[k++] = w[j]; L5pParseToken (tok, 7 + n); }
+      if (gCfg.Effect != e) { printf ("FAIL parse %s\n", nm); fails++; }
+    }
+    printf ("ok   animated effect names parse\n");
+  }
   return fails != 0;
 }

@@ -52,6 +52,7 @@ UINT32  GMix (UINT32 a, UINT32 b, UINT32 t);            /* t/255 of a over b */
 void          GHitClear (void);
 void          GHit (INTN x, INTN y, INTN w, INTN h, UINT16 scan, CHAR16 ch);
 EFI_INPUT_KEY GKey (void);
+EFI_INPUT_KEY GKeyWait (UINTN Ms);     /* like GKey, but returns ScanCode 0xF0FE after Ms milliseconds without input */
 const CHAR16 *GPointerName (void);     /* NULL when the firmware offers no pointer */
 
 #endif

@@ -45,7 +45,7 @@ BOOLEAN GInit (UINT32 theme)
 
   GW = Gop->Mode->Info->HorizontalResolution;
   GH = Gop->Mode->Info->VerticalResolution;
-  if (GW < 800 || GH < 620) return FALSE;
+  if (GW < 800 || GH < 660) return FALSE;
 
   GS  = (GW >= 1900 && GH >= 1150) ? 2 : 1;
   GFR = GS == 2 ? &Reg30 : &Reg15;
@@ -182,7 +182,7 @@ static BOOLEAN PollPointer (EFI_INPUT_KEY *k)
   return FALSE;
 }
 
-EFI_INPUT_KEY GKey (void)
+EFI_INPUT_KEY GKeyWait (UINTN ms)
 {
   EFI_EVENT     ev[4];
   UINTN         n = 0, idx, i;
@@ -194,10 +194,10 @@ EFI_INPUT_KEY GKey (void)
     if (Ap != NULL) ev[n++] = Ap->WaitForInput;
   }
   for (;;) {
-    if (n > 1) {                       /* some pointer drivers never signal: poll as well */
+    if (n > 1 || ms) {                 /* some pointer drivers never signal: poll as well; also the animation tick */
       EFI_EVENT tm = NULL, all[4];
       gBS->CreateEvent (EVT_TIMER, 0, NULL, NULL, &tm);
-      gBS->SetTimer (tm, TimerRelative, 300000);
+      gBS->SetTimer (tm, TimerRelative, (UINT64)(ms ? ms : 300) * 10000);
       for (i = 0; i < n; i++) all[i] = ev[i];
       all[n] = tm;
       gBS->WaitForEvent (n + 1, all, &idx);
@@ -208,8 +208,11 @@ EFI_INPUT_KEY GKey (void)
     if (!EFI_ERROR (gST->ConIn->ReadKeyStroke (gST->ConIn, &k))) return k;
     k.ScanCode = 0; k.UnicodeChar = 0;
     if (n > 1 && PollPointer (&k)) return k;
+    if (ms && idx == n) { k.ScanCode = 0xF0FE; return k; }          /* the tick */
   }
 }
+
+EFI_INPUT_KEY GKey (void) { return GKeyWait (0); }
 
 void GDone (void)
 {

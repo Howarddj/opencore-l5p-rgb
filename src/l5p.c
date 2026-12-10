@@ -7,6 +7,7 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
+#include "fx.h"
 #include "l5p.h"
 
 void *memset (void *d, int c, UINTN n) { UINT8 *p = d; while (n--) *p++ = (UINT8)c; return d; }
@@ -153,7 +154,8 @@ static BOOLEAN ParseColour (const CHAR16 *v, UINTN len, UINT32 *rgb)
   return len == 6 && ParseHex (v, 6, rgb);
 }
 
-static const char *mEffectNames[FX_COUNT] = { "static", "breath", "smooth", "wave-left", "wave-right", "off" };
+static const char *mEffectNames[FX_COUNT] = { "static", "breath", "smooth", "wave-left", "wave-right", "off",
+                                           "rainbow", "heartbeat", "fire", "lightning", "disco", "christmas" };
 
 BOOLEAN L5pProfileNameOk (const CHAR16 *n, UINTN len)
 {
@@ -326,6 +328,7 @@ void L5pBuildPayload (UINT8 p[33])
   p[3] = gCfg.Speed;
   p[4] = gCfg.Brightness;
   if (gCfg.Effect == FX_STATIC || gCfg.Effect == FX_BREATH) memcpy (p + 5, gCfg.Rgb, 12);
+  else if (L5pIsSoft (gCfg.Effect)) L5pFxFrame (gL5pTimeMs, p + 5);   /* one frame of an animation, sent as static */
   /* FX_OFF: static with all zones black */
 }
 

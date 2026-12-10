@@ -134,9 +134,9 @@ def keys(*names):
         time.sleep(0.45)
 
 
-# Setup run 1: Effect -> Breath; Brightness -> Low; Speed 2 -> 3; Zone -> Zone 1; Colour row, Enter, retype the hex.
+# Setup run 1: Effect -> Breath (one row down is Animated, skipped); Brightness -> Low; Speed 2 -> 3; Zone -> Zone 1; Colour row, Enter, retype the hex.
 wait_gui()
-keys("right", "down", "left", "down", "right", "down", "right", "down", "ret")
+keys("right", "down", "down", "left", "down", "right", "down", "right", "down", "ret")
 keys(*["backspace"] * 6, "0", "0", "f", "f", "0", "0", "ret")
 keys("p")
 keys("shift-t", "e", "s", "t", "1", "ret")      # save this look as profile "Test1"
@@ -146,7 +146,7 @@ keys("s")
 wait_log("==4")
 wait_gui()
 keys("r")
-keys("down", "down", "down", "down", "right", "d", "d")
+keys("down", "down", "down", "down", "down", "right", "d", "d")
 keys("esc")
 
 wait_log("==end")
