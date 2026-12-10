@@ -155,6 +155,31 @@ Modelled on the Razer Chroma effects of the same names: the keyboard stays dim a
 
 Any key counts, including the ones that also drive the screen. These work only while the tool is open, because UEFI has no key-press hook the boot driver could use once it exits. At boot you get the dim idle frame (Key fade, Ripple) or a calm blue (Raindrop).
 
+## Keeping the effect going after boot
+
+Two parts, because UEFI code stops existing the moment the OS takes over (`ExitBootServices`):
+
+1. **Until the OS starts**, the driver itself keeps an animated effect running. With `effect=rainbow` (or any animated effect that doesn't need key presses) it stays loaded and sends a frame about every 80 ms through the OpenCore picker, then stops cleanly when the OS starts. Turn it off with `animate=off`. If the keyboard stops answering it gives up after about 25 failures, so it can't get stuck. This is a timer callback doing a USB transfer, which the QEMU test exercises but real firmware may be pickier, so tell me if the picker misbehaves and use `animate=off`.
+2. **Inside the OS**, `l5prgbd` (in `host/`) plays the same effects with the same engine and picks up the look you saved with the setup tool by reading the NVRAM variable, so there is nothing to configure twice. Built-in effects (static, breath, smooth, wave) are sent once and the keyboard keeps running them by itself, so the program exits right away for those.
+
+```
+l5prgbd                         # use what the setup tool saved ("Save for boot")
+l5prgbd effect=fire speed=3     # or give options like the driver's Arguments
+l5prgbd --profile Gaming.cfg    # or a profile file copied from EFI/OC/RgbProfiles
+l5prgbd --dry-run --frames 5 effect=disco   # print frames, no keyboard needed
+l5prgbd --list                  # show matching keyboard interfaces
+```
+
+Settings saved by the setup tool override the others (add `nvram=off` to ignore them), the same order as the driver.
+
+| OS | Build | Run at startup | Saved settings read from | Key fade / ripple |
+|---|---|---|---|---|
+| Linux (tested) | `sudo apt install libhidapi-dev pkg-config`, then `make host` | `host/linux/l5prgbd.service` (systemd) and `host/linux/99-l5prgb.rules` (udev, so it needs no root for HID) | `/sys/firmware/efi/efivars` | yes, reads `/dev/input` (root or `input` group) |
+| macOS (**not tested**) | `brew install hidapi`, then `make host HIDAPI=hidapi` | `host/macos/com.howarddj.l5prgbd.plist` (launchd) | `nvram` command | not yet; they stay dim |
+| Windows (**not tested**) | MinGW or MSVC with hidapi | `host/windows/install-task.ps1` (as administrator) | firmware variable API (administrator) | not yet; they stay dim |
+
+The OS-side program was only run here in dry-run mode (frames and bytes), without the keyboard, and the macOS and Windows code paths are written but never executed. Only the Linux binary is built by CI and attached to releases. On a Hackintosh the saved NVRAM variable is only visible to macOS if OpenCore is allowed to expose it; if `l5prgbd` doesn't see your saved look, pass the options on the command line instead.
+
 ## Arguments
 
 All arguments are optional and separated by spaces.
@@ -167,6 +192,7 @@ All arguments are optional and separated by spaces.
 | `brightness=` | `1` or `2` | `2` |
 | `speed=` | `1` to `4` (breath, smooth and wave only) | `2` |
 | `theme=` | `dark` or `light`: starting theme of the setup screen (the driver ignores it) | `dark` |
+| `animate=` | `on`, `off`: keep an animated effect running until the OS starts | `on` |
 | `profile=` | name of a profile in `EFI/OC/RgbProfiles` (no `.cfg`), e.g. `Gaming` | – |
 | `nvram=` | `on` or `off`: use settings saved from the setup screen | `on` |
 | `pid=` | extra USB product ID to accept, e.g. `c9a3` | – |

@@ -58,6 +58,7 @@ void        L5pSetZone (UINTN Zone, UINT32 Rgb);
 UINT32      L5pGetZone (UINTN Zone);
 const char *L5pEffectName (UINT8 Effect);
 void        L5pBuildPayload (UINT8 Payload[33]);
+BOOLEAN     L5pIsKnownPid (UINT16 Pid);   /* ITE controller product IDs this project knows (plus pid=) */
 BOOLEAN     L5pProfileNameOk (const CHAR16 *Name, UINTN Length); /* 1..24 of A-Z a-z 0-9 _ - */
 void        L5pPrintSummary (void);      /* verbose only: effect, brightness, speed, zones */
 
@@ -77,7 +78,11 @@ BOOLEAN     L5pNvramExists (void);
 void        Print (const char *s);       /* only when gVerbose */
 void        PrintHex (UINT64 v, int digits);
 
+#ifdef L5P_HOST
+#include <string.h>
+#else
 void *memset (void *d, int c, UINTN n);
 void *memcpy (void *d, const void *s, UINTN n);
+#endif
 
 #endif

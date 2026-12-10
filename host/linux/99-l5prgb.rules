@@ -1,0 +1,2 @@
+# Lets the logged-in user talk to the ITE keyboard controller (needed by l5prgbd without root)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="048d", TAG+="uaccess"

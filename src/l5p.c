@@ -10,8 +10,10 @@
 #include "fx.h"
 #include "l5p.h"
 
+#ifndef L5P_HOST   /* the host build (host/l5prgbd.c) uses the C library */
 void *memset (void *d, int c, UINTN n) { UINT8 *p = d; while (n--) *p++ = (UINT8)c; return d; }
 void *memcpy (void *d, const void *s, UINTN n) { UINT8 *a = d; const UINT8 *b = s; while (n--) *a++ = *b++; return d; }
+#endif
 
 EFI_SYSTEM_TABLE  *gST;
 EFI_BOOT_SERVICES *gBS;
@@ -344,6 +346,8 @@ static BOOLEAN IsKnownPid (UINT16 pid)
   for (i = 0; i < KNOWN_PID_COUNT; i++) if (mKnownPids[i] == pid) return TRUE;
   return FALSE;
 }
+
+BOOLEAN L5pIsKnownPid (UINT16 pid) { return IsKnownPid (pid); }
 
 UINTN L5pApply (BOOLEAN *found)
 {

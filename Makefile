@@ -42,6 +42,17 @@ build/L5pRgbTest.o: src/L5pRgbDxe.c src/efi.h src/l5p.h src/fx.h src/profiles.h
 $(TESTDRV): build/L5pRgbTest.o build/l5p.o build/fx.o build/profiles.o
 	$(LD) -subsystem:efi_boot_service_driver $(LDBASE) -out:$@ $^
 
+# Companion program for Linux / macOS / Windows (uses hidapi): carries animated effects on after boot.
+HOSTCC  ?= cc
+HIDAPI  ?= hidapi-hidraw   # macOS: make host HIDAPI=hidapi
+HOSTFLAGS := -O2 -Wall -fshort-wchar -DL5P_HOST
+host: build/l5prgbd
+build/l5prgbd: host/l5prgbd.c src/l5p.c src/fx.c src/l5p.h src/fx.h
+	@mkdir -p build
+	$(HOSTCC) $(HOSTFLAGS) -c src/l5p.c -o build/host_l5p.o
+	$(HOSTCC) $(HOSTFLAGS) -c src/fx.c -o build/host_fx.o
+	$(HOSTCC) $(HOSTFLAGS) $$(pkg-config --cflags $(HIDAPI)) host/l5prgbd.c build/host_l5p.o build/host_fx.o $$(pkg-config --libs $(HIDAPI)) -o $@
+
 app: $(APP)
 
 # Host-side unit test for argument parsing and the report bytes.
@@ -55,6 +66,11 @@ test:
 qemu-test: all $(TESTDRV)
 	python3 tests/qemu_test.py build $(OVMF_CODE) $(OVMF_VARS)
 
+# Dry run of the host program: frames are computed and printed, no keyboard needed.
+host-test: host
+	./build/l5prgbd --dry-run --frames 3 effect=rainbow nvram=off | grep -q ' ms: '
+	./build/l5prgbd --dry-run effect=breath color=ff0000 nvram=off | grep -q '^cc16030202ff0000'
+
 # Clicks through the setup screen with a USB mouse; needs OpenCore's UsbMouseDxe.efi from a release zip:
 #   make qemu-mouse-test OC_ZIP=OpenCore-1.0.8-RELEASE.zip
 qemu-mouse-test: all
@@ -63,4 +79,4 @@ qemu-mouse-test: all
 clean:
 	rm -rf build
 
-.PHONY: all app test qemu-test qemu-mouse-test clean
+.PHONY: all app host host-test test qemu-test qemu-mouse-test clean
