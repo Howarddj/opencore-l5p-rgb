@@ -1,12 +1,16 @@
 [Unit]
 Description=Legion keyboard RGB effects (l5prgbd)
-After=multi-user.target
+Documentation=https://github.com/Howarddj/opencore-l5p-rgb#linux-install
+StartLimitIntervalSec=600
+StartLimitBurst=10
 
 [Service]
-ExecStart=/usr/local/bin/l5prgbd
+# Options are read from /etc/default/l5prgbd (L5PRGBD_ARGS=...). With none it plays the look saved by L5pRgbSetup.
+EnvironmentFile=-/etc/default/l5prgbd
+ExecStart=/usr/local/bin/l5prgbd $L5PRGBD_ARGS
 Restart=on-failure
-RestartSec=3
-# key fade / ripple read /dev/input, which needs root (or the input group); this runs as root
+RestartSec=15
+# Runs as root: reading the saved look from the firmware variable and watching key presses (key fade / ripple) need it.
 
 [Install]
 WantedBy=multi-user.target

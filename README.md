@@ -172,9 +172,32 @@ l5prgbd --list                  # show matching keyboard interfaces
 
 Settings saved by the setup tool override the others (add `nvram=off` to ignore them), the same order as the driver.
 
+### Linux install
+
+`l5prgbd` is a small background helper. It is **not** part of the EFI files: those only run during boot, and a Linux program can't be started from the EFI partition. The helper is a normal Linux service that picks up where the driver stops, plays the same effect, and reads back the look you saved with "Save for boot".
+
+Download `l5prgbd-linux.tar.gz` from the latest release (or use `host/linux/` in a source checkout), unpack it and run:
+
+```
+sudo ./install.sh
+```
+
+It installs, starts and enables the service in one go. These are the only things it touches:
+
+| Path | What it is |
+|---|---|
+| `/usr/local/bin/l5prgbd` | the program |
+| `/etc/systemd/system/l5prgbd.service` | systemd service, enabled and started now and at every boot (runs as root, which it needs to read the saved look from firmware and to watch key presses for key fade and ripple) |
+| `/etc/udev/rules.d/99-l5prgb.rules` | lets the program open the keyboard's hidraw device |
+| `/etc/default/l5prgbd` | your options, e.g. `L5PRGBD_ARGS="effect=rainbow speed=2"`; created once and never overwritten |
+
+If the hidapi library is missing it installs it with your package manager (`pacman`, `apt`, `dnf` or `zypper`); `--no-deps` stops that. Nothing is written to the EFI partition. `./install.sh --dry-run` prints everything it would do without changing anything, `--no-start` installs without starting, and `sudo ./install.sh --uninstall` removes it all (your options file is kept). Check it with `systemctl status l5prgbd`.
+
+Built-in effects (static, breath, smooth, wave) run in the keyboard itself, so for those the service just sends the setting once and finishes; that is normal and not an error. Run from a source checkout without a built binary, the script builds it first (needs a C compiler, make, pkg-config and the hidapi development files: `hidapi` on Arch, `libhidapi-dev` on Debian/Ubuntu).
+
 | OS | Build | Run at startup | Saved settings read from | Key fade / ripple |
 |---|---|---|---|---|
-| Linux (tested) | `sudo apt install libhidapi-dev pkg-config`, then `make host` | `host/linux/l5prgbd.service` (systemd) and `host/linux/99-l5prgb.rules` (udev, so it needs no root for HID) | `/sys/firmware/efi/efivars` | yes, reads `/dev/input` (root or `input` group) |
+| Linux (dry run tested, installer tested in a scratch tree) | `sudo ./install.sh` (see Linux install above) | the installer sets up the systemd service and udev rule | `/sys/firmware/efi/efivars` | yes, reads `/dev/input` (root or `input` group) |
 | macOS (**not tested**) | `brew install hidapi`, then `make host HIDAPI=hidapi` | `host/macos/com.howarddj.l5prgbd.plist` (launchd) | `nvram` command | not yet; they stay dim |
 | Windows (**not tested**) | MinGW or MSVC with hidapi | `host/windows/install-task.ps1` (as administrator) | firmware variable API (administrator) | not yet; they stay dim |
 

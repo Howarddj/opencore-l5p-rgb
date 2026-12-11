@@ -22,8 +22,8 @@ jobs:
       - name: Build
         run: make all
 
-      - name: Host program (l5prgbd) builds and runs
-        run: make host-test
+      - name: Host program (l5prgbd) builds, runs, installs into a scratch tree
+        run: make host-test dist-linux
 
       - name: Unit test (report bytes)
         run: make test
@@ -44,7 +44,7 @@ jobs:
             build/L5pRgbDxe.efi
             build/L5pRgbSetup.efi
             build/L5pRgbApp.efi
-            build/l5prgbd
+            build/l5prgbd-linux.tar.gz
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -54,5 +54,5 @@ jobs:
             build/L5pRgbDxe.efi
             build/L5pRgbSetup.efi
             build/L5pRgbApp.efi
-            build/l5prgbd
+            build/l5prgbd-linux.tar.gz
           generate_release_notes: true

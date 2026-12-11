@@ -67,9 +67,23 @@ qemu-test: all $(TESTDRV)
 	python3 tests/qemu_test.py build $(OVMF_CODE) $(OVMF_VARS)
 
 # Dry run of the host program: frames are computed and printed, no keyboard needed.
+# What a release ships for Linux: the program plus its installer, one tarball.
+dist-linux: build/l5prgbd
+	rm -rf build/l5prgbd-linux && mkdir -p build/l5prgbd-linux
+	cp build/l5prgbd host/linux/install.sh host/linux/l5prgbd.service host/linux/99-l5prgb.rules build/l5prgbd-linux/
+	cp host/linux/README.txt build/l5prgbd-linux/
+	tar -C build -czf build/l5prgbd-linux.tar.gz l5prgbd-linux
+
 host-test: host
 	./build/l5prgbd --dry-run --frames 3 effect=rainbow nvram=off | grep -q ' ms: '
 	./build/l5prgbd --dry-run effect=breath color=ff0000 nvram=off | grep -q '^cc16030202ff0000'
+	# installer: into a scratch tree, then removed again
+	rm -rf build/inst && DESTDIR=$(CURDIR)/build/inst sh host/linux/install.sh
+	test -x build/inst/usr/local/bin/l5prgbd && test -f build/inst/etc/systemd/system/l5prgbd.service
+	test -f build/inst/etc/udev/rules.d/99-l5prgb.rules && test -f build/inst/etc/default/l5prgbd
+	DESTDIR=$(CURDIR)/build/inst sh host/linux/install.sh --uninstall
+	test ! -e build/inst/usr/local/bin/l5prgbd && test ! -e build/inst/etc/systemd/system/l5prgbd.service
+	test -f build/inst/etc/default/l5prgbd    # the user's options are kept
 
 # Clicks through the setup screen with a USB mouse; needs OpenCore's UsbMouseDxe.efi from a release zip:
 #   make qemu-mouse-test OC_ZIP=OpenCore-1.0.8-RELEASE.zip
@@ -79,4 +93,4 @@ qemu-mouse-test: all
 clean:
 	rm -rf build
 
-.PHONY: all app host host-test test qemu-test qemu-mouse-test clean
+.PHONY: all app host host-test dist-linux test qemu-test qemu-mouse-test clean
