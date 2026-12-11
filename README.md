@@ -145,7 +145,7 @@ Limits: the animation runs only while the setup screen is open, because the boot
 
 ### Reactive effects
 
-Modelled on the Razer Chroma effects of the same names: the keyboard stays dim and lights up when you press a key. The setup tool listens for key presses and maps each key to the zone it sits over (its column on a QWERTY layout, spread across the four zones).
+Modelled on the Razer Chroma effects of the same names: the keyboard goes dark and lights up when you press a key. The keyboard has only four lighting zones, not one LED per key, so a key press lights the whole zone it sits in. The setup tool listens for key presses and maps each key to its zone (its column on a QWERTY layout, spread across the four zones).
 
 | Effect | What it does | Uses |
 |---|---|---|
@@ -153,7 +153,7 @@ Modelled on the Razer Chroma effects of the same names: the keyboard stays dim a
 | Ripple | a ring spreads from the zone you pressed to its neighbours | speed, colours |
 | Raindrop | like Ripple, but random drops of water start the rings, no key needed (blue) | speed |
 
-Any key counts, including the ones that also drive the screen. These work only while the tool is open, because UEFI has no key-press hook the boot driver could use once it exits. At boot you get the dim idle frame (Key fade, Ripple) or a calm blue (Raindrop).
+Any key counts, including the ones that also drive the screen. These work only while the tool is open, because UEFI has no key-press hook the boot driver could use once it exits. At boot you get a dark keyboard (Key fade, Ripple) or a calm blue (Raindrop).
 
 ## Keeping the effect going after boot
 

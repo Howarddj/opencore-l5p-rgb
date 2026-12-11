@@ -184,8 +184,8 @@ void L5pFxFrame (UINT32 t, UINT8 rgb[12])
         if (mPulse[z] != NONE && t - mPulse[z] < dur) env = 255 * (dur - (t - mPulse[z])) / dur;
         env = env * env / 255;
         for (c = 0; c < 3; c++) {
-          UINT32 col = gCfg.Rgb[z * 3 + c], idle = col * 8 / 100;
-          rgb[z * 3 + c] = (UINT8)(idle + (col - idle) * env / 255);
+          UINT32 col = gCfg.Rgb[z * 3 + c];
+          rgb[z * 3 + c] = (UINT8)(col * env / 255);
         }
       }
       break;
@@ -205,8 +205,8 @@ void L5pFxFrame (UINT32 t, UINT8 rgb[12])
           Put (rgb, z, 0 + w, 10 + env * 130 / 255 + w, 30 + env * 225 / 255);
         } else {
           for (c = 0; c < 3; c++) {
-            UINT32 col = gCfg.Rgb[z * 3 + c], idle = col * 8 / 100;
-            rgb[z * 3 + c] = (UINT8)(idle + (col - idle) * env / 255);
+            UINT32 col = gCfg.Rgb[z * 3 + c];
+            rgb[z * 3 + c] = (UINT8)(col * env / 255);
           }
         }
       }
