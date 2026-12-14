@@ -172,16 +172,10 @@ static void OpenKeys (void)
   closedir (d);
 }
 
-static UINTN ZoneOfCode (int code)    /* QWERTY column -> zone, same idea as the setup tool */
+static UINTN ZoneOfCode (int code)    /* physical key position -> zone, table in src/fx.c */
 {
-  static const struct { int first, n; } rows[] = { { 2, 10 }, { 16, 10 }, { 30, 9 }, { 44, 7 } };
-  int r;
-  for (r = 0; r < 4; r++) if (code >= rows[r].first && code < rows[r].first + rows[r].n) return (UINTN)((code - rows[r].first) * 4 / rows[r].n);
-  if (code == KEY_LEFT) return 0;
-  if (code == KEY_RIGHT) return 3;
-  if (code == KEY_UP) return 1;
-  if (code == KEY_DOWN) return 2;
-  return (UINTN)(code & 3);
+  int z = L5pZoneOfKey ((UINT16)code);
+  return z < 0 ? (UINTN)(code & 3) : (UINTN)z;
 }
 
 static void PollKeys (UINT32 now)

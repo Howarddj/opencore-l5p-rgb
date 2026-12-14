@@ -427,24 +427,9 @@ static void Draw (void)
 
 static EFI_INPUT_KEY GetKey (void) { return GKey (); }
 #define FRAME_MS 80
-/* which of the four zones a key sits over: its column on a QWERTY layout, spread across the width */
-static UINTN KeyZone (EFI_INPUT_KEY k)
-{
-  static const CHAR16 *rows[4] = { L"1234567890", L"qwertyuiop", L"asdfghjkl", L"zxcvbnm" };
-  UINTN r, i;
-  CHAR16 c = k.UnicodeChar;
-  if (c >= L'A' && c <= L'Z') c = (CHAR16)(c + 32);
-  for (r = 0; r < 4; r++) {
-    UINTN n = 0;
-    while (rows[r][n]) n++;
-    for (i = 0; i < n; i++) if (rows[r][i] == c) return i * 4 / n;
-  }
-  if (k.ScanCode == SCAN_LEFT) return 0;
-  if (k.ScanCode == SCAN_RIGHT) return 3;
-  if (k.ScanCode == SCAN_UP) return 1;
-  if (k.ScanCode == SCAN_DOWN) return 2;
-  return c == L' ' ? 1 + (UINTN)(gL5pTimeMs / 80 & 1) : (UINTN)(c & 3);
-}
+/* which of the four zones a key sits over: see the key table in fx.c (the firmware sends characters, so the numpad
+   digits look the same as the number row and count as the number row) */
+static UINTN KeyZone (EFI_INPUT_KEY k) { return L5pZoneOfEfiKey (k.UnicodeChar, k.ScanCode); }
 static BOOLEAN soft_now (void) { return L5pIsSoft (gCfg.Effect); }
 
 /* Text entry in a card over the dimmed screen: six hex digits (hex) or a profile name. FALSE if cancelled. */

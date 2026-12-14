@@ -73,6 +73,15 @@ struct _EFI_SIMPLE_TEXT_INPUT_PROTOCOL {
 #define SCAN_RIGHT 0x03
 #define SCAN_LEFT  0x04
 #define SCAN_ESC   0x17
+#define SCAN_HOME  0x05
+#define SCAN_END   0x06
+#define SCAN_INSERT 0x07
+#define SCAN_DELETE 0x08
+#define SCAN_PAGE_UP   0x09
+#define SCAN_PAGE_DOWN 0x0A
+#define SCAN_F1    0x0B   /* F1..F10 are 0x0B..0x14 */
+#define SCAN_F11   0x15
+#define SCAN_F12   0x16
 #define CHAR_BACKSPACE       0x0008
 #define CHAR_CARRIAGE_RETURN 0x000D
 

@@ -46,6 +46,99 @@ static void Ripple (UINT32 t, UINTN zone)
   mRipN++;
 }
 
+
+/* ---- where each key sits over the four lighting zones ----
+ * Measured from a photo of the LOQ 15 keyboard lit in its four zones: x is the key's centre in photo pixels (2576 wide),
+ * row 0 = Esc/F row, 1 = number row, 2 = QWERTY, 3 = ASDF, 4 = ZXCV, 5 = bottom row. The zone edges are not straight
+ * vertical lines (the light guides are cut a little differently per row), so each row has its own two edges between
+ * zones 1|2 (same for all rows), 2|3 and 3|4. The numeric keypad is wholly zone 4, the arrow keys zone 3. */
+static const struct { UINT8 Row; UINT16 Edge23, Edge34; } mRows[6] = {
+  { 0, 1430, 1900 }, { 1, 1400, 2030 }, { 2, 1480, 2030 }, { 3, 1500, 2030 }, { 4, 1330, 2030 }, { 5, 1340, 2030 }
+};
+#define EDGE12 660
+static const struct { UINT8 Code; UINT8 Row; UINT16 X; } mKeys[] = {
+  /* row 0: Esc, F1..F12, Insert, PrtSc, Delete, Home, End, PgUp, PgDn */
+  { 1, 0, 205 }, { 59, 0, 328 }, { 60, 0, 443 }, { 61, 0, 560 }, { 62, 0, 675 }, { 63, 0, 790 }, { 64, 0, 905 },
+  { 65, 0, 1020 }, { 66, 0, 1137 }, { 67, 0, 1253 }, { 68, 0, 1370 }, { 87, 0, 1485 }, { 88, 0, 1600 },
+  { 110, 0, 1720 }, { 99, 0, 1838 }, { 111, 0, 1962 }, { 102, 0, 2085 }, { 107, 0, 2195 }, { 104, 0, 2303 }, { 109, 0, 2413 },
+  /* row 1: ` 1..0 - = Backspace, then NumLock / * - on the keypad */
+  { 41, 1, 185 }, { 2, 1, 270 }, { 3, 1, 400 }, { 4, 1, 535 }, { 5, 1, 668 }, { 6, 1, 800 }, { 7, 1, 932 }, { 8, 1, 1065 },
+  { 9, 1, 1198 }, { 10, 1, 1332 }, { 11, 1, 1465 }, { 12, 1, 1597 }, { 13, 1, 1730 }, { 14, 1, 1930 },
+  { 69, 1, 2090 }, { 98, 1, 2180 }, { 55, 1, 2290 }, { 74, 1, 2405 },
+  /* row 2: Tab Q..P [ ] Enter, keypad 7 8 9 + */
+  { 15, 2, 165 }, { 16, 2, 330 }, { 17, 2, 465 }, { 18, 2, 590 }, { 19, 2, 727 }, { 20, 2, 860 }, { 21, 2, 995 },
+  { 22, 2, 1128 }, { 23, 2, 1255 }, { 24, 2, 1400 }, { 25, 2, 1530 }, { 26, 2, 1665 }, { 27, 2, 1800 }, { 28, 2, 1990 },
+  { 71, 2, 2075 }, { 72, 2, 2188 }, { 73, 2, 2300 }, { 78, 2, 2415 },
+  /* row 3: CapsLk A..L ; ' # (ISO), keypad 4 5 6 */
+  { 58, 3, 170 }, { 30, 3, 355 }, { 31, 3, 490 }, { 32, 3, 625 }, { 33, 3, 757 }, { 34, 3, 895 }, { 35, 3, 1030 },
+  { 36, 3, 1165 }, { 37, 3, 1300 }, { 38, 3, 1435 }, { 39, 3, 1570 }, { 40, 3, 1708 }, { 43, 3, 1848 },
+  { 75, 3, 2083 }, { 76, 3, 2195 }, { 77, 3, 2310 },
+  /* row 4: Shift \ Z..M , . / Shift, keypad 1 2 3 Enter */
+  { 42, 4, 140 }, { 86, 4, 270 }, { 44, 4, 413 }, { 45, 4, 550 }, { 46, 4, 687 }, { 47, 4, 823 }, { 48, 4, 958 },
+  { 49, 4, 1095 }, { 50, 4, 1235 }, { 51, 4, 1365 }, { 52, 4, 1505 }, { 53, 4, 1640 }, { 54, 4, 1900 },
+  { 79, 4, 2085 }, { 80, 4, 2200 }, { 81, 4, 2315 }, { 96, 4, 2450 },
+  /* row 5: Ctrl Win Alt Space AltGr Ctrl, arrows, keypad 0 . */
+  { 29, 5, 128 }, { 125, 5, 430 }, { 56, 5, 540 }, { 57, 5, 985 }, { 100, 5, 1385 }, { 97, 5, 1515 },
+  { 105, 5, 1685 }, { 103, 5, 1832 }, { 108, 5, 1835 }, { 106, 5, 1985 }, { 82, 5, 2170 }, { 83, 5, 2320 }
+};
+
+int L5pZoneOfKey (UINT16 code)
+{
+  UINTN i;
+  for (i = 0; i < sizeof mKeys / sizeof mKeys[0]; i++) {
+    if (mKeys[i].Code != code) continue;
+    if (mKeys[i].X < EDGE12) return 0;
+    if (mKeys[i].X < mRows[mKeys[i].Row].Edge23) return 1;
+    return mKeys[i].X < mRows[mKeys[i].Row].Edge34 ? 2 : 3;
+  }
+  return -1;
+}
+
+/* firmware key (US layout) -> the Linux key code of the same physical key, then the table above */
+UINTN L5pZoneOfEfiKey (CHAR16 c, UINT16 scan)
+{
+  static const char rowN[] = "1234567890", rowQ[] = "qwertyuiop", rowA[] = "asdfghjkl", rowZ[] = "zxcvbnm";
+  static const char shifted[] = "!@#$%^&*()";
+  static const struct { char C, S; UINT8 Code; } sym[] = {   /* plain, shifted, key */
+    { '-', '_', 12 }, { '=', '+', 13 }, { '[', '{', 26 }, { ']', '}', 27 }, { ';', ':', 39 }, { '\'', '"', 40 },
+    { '`', '~', 41 }, { '\\', '|', 43 }, { ',', '<', 51 }, { '.', '>', 52 }, { '/', '?', 53 }
+  };
+  UINT16 code = 0;
+  UINTN i;
+  int z;
+
+  if (c == 0x0D) code = 28;
+  else if (c == 0x09) code = 15;
+  else if (c == 0x08) code = 14;
+  else if (c == ' ') code = 57;
+  else if (c == 0xA3) code = 4;          /* UK pound sign: shift-3 */
+  else if (c == 0xAC) code = 41;         /* UK not sign */
+  else if (c > 0 && c < 0x80) {
+    char ch = (char)c;
+    if (ch >= 'A' && ch <= 'Z') ch = (char)(ch + 32);
+    for (i = 0; i < 10; i++) if (ch == rowN[i] || ch == shifted[i]) code = (UINT16)(i == 9 ? 11 : 2 + i);
+    for (i = 0; i < 10; i++) if (ch == rowQ[i]) code = (UINT16)(16 + i);
+    for (i = 0; i < 9; i++) if (ch == rowA[i]) code = (UINT16)(30 + i);
+    for (i = 0; i < 7; i++) if (ch == rowZ[i]) code = (UINT16)(44 + i);
+    for (i = 0; i < sizeof sym / sizeof sym[0]; i++) if (ch == sym[i].C || ch == sym[i].S) code = sym[i].Code;
+  } else if (scan == SCAN_ESC) code = 1;
+  else if (scan >= SCAN_F1 && scan <= SCAN_F1 + 9) code = (UINT16)(59 + scan - SCAN_F1);
+  else if (scan == SCAN_F11) code = 87;
+  else if (scan == SCAN_F12) code = 88;
+  else if (scan == SCAN_HOME) code = 102;
+  else if (scan == SCAN_END) code = 107;
+  else if (scan == SCAN_INSERT) code = 110;
+  else if (scan == SCAN_DELETE) code = 111;
+  else if (scan == SCAN_PAGE_UP) code = 104;
+  else if (scan == SCAN_PAGE_DOWN) code = 109;
+  else if (scan == SCAN_UP) code = 103;
+  else if (scan == SCAN_DOWN) code = 108;
+  else if (scan == SCAN_LEFT) code = 105;
+  else if (scan == SCAN_RIGHT) code = 106;
+  z = L5pZoneOfKey (code);
+  return z < 0 ? (UINTN)((c ? c : scan) & 3) : (UINTN)z;
+}
+
 void L5pFxKey (UINT32 t, UINTN zone)
 {
   if (!mInit) L5pFxReset ();

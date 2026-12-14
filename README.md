@@ -145,7 +145,9 @@ Limits: the animation runs only while the setup screen is open, because the boot
 
 ### Reactive effects
 
-Modelled on the Razer Chroma effects of the same names: the keyboard goes dark and lights up when you press a key. The keyboard has only four lighting zones, not one LED per key, so a key press lights the whole zone it sits in. The setup tool listens for key presses and maps each key to its zone (its column on a QWERTY layout, spread across the four zones).
+Modelled on the Razer Chroma effects of the same names: the keyboard goes dark and lights up when you press a key. The keyboard has only four lighting zones, not one LED per key, so a key press lights the whole zone it sits in. Each key is mapped to its zone from a photo of the real keyboard lit in its four zones (`src/fx.c`, table `mKeys`): zone 1 is the far left (Esc to about E/D/X and the left Ctrl/Fn/Win/Alt), zone 2 the left middle (about R to L, the number-row 4 to 9, and the whole space bar), zone 3 the right middle (P, `;`, the arrow keys, Enter, Backspace, right Shift) and zone 4 the right edge (Home/End/PgUp/PgDn, Delete and the whole numeric keypad). The edges are slightly different in each row, as on the real light guides.
+
+The Linux helper reads real key codes, so the keypad is exact there. The setup tool only gets characters from the firmware, which cannot tell the keypad digits from the number-row digits, so in the setup tool a keypad digit lights the zone of the same digit on the number row. Assumes a US key layout in the firmware.
 
 | Effect | What it does | Uses |
 |---|---|---|

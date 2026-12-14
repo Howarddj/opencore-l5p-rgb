@@ -117,5 +117,30 @@ int main (void)
     }
     printf ("ok   animated effect names parse\n");
   }
+
+  /* key -> zone map, from the photo of the four lit zones (Linux key codes) */
+  {
+    static const struct { int code; int zone; const char *what; } k[] = {
+      { 1, 0, "Esc" }, { 30, 0, "A" }, { 16, 0, "Q" }, { 18, 0, "E" }, { 29, 0, "Ctrl" }, { 56, 0, "Alt" }, { 61, 0, "F3" },
+      { 62, 1, "F4" }, { 63, 1, "F5" }, { 19, 1, "R" }, { 33, 1, "F" }, { 46, 1, "C" }, { 57, 1, "Space" }, { 24, 1, "O" }, { 38, 1, "L" }, { 50, 1, "M" },
+      { 25, 2, "P" }, { 39, 2, ";" }, { 51, 2, "," }, { 100, 2, "AltGr" }, { 105, 2, "Left" }, { 103, 2, "Up" }, { 108, 2, "Down" }, { 106, 2, "Right" },
+      { 110, 2, "Insert" }, { 28, 2, "Enter" }, { 14, 2, "Backspace" }, { 54, 2, "RShift" },
+      { 111, 3, "Delete" }, { 102, 3, "Home" }, { 109, 3, "PgDn" },
+      { 69, 3, "NumLock" }, { 98, 3, "KP /" }, { 55, 3, "KP *" }, { 74, 3, "KP -" }, { 78, 3, "KP +" }, { 96, 3, "KP Enter" },
+      { 71, 3, "KP7" }, { 72, 3, "KP8" }, { 73, 3, "KP9" }, { 75, 3, "KP4" }, { 76, 3, "KP5" }, { 77, 3, "KP6" },
+      { 79, 3, "KP1" }, { 80, 3, "KP2" }, { 81, 3, "KP3" }, { 82, 3, "KP0" }, { 83, 3, "KP ." }
+    };
+    unsigned i, bad = 0;
+    for (i = 0; i < sizeof k / sizeof k[0]; i++)
+      if (L5pZoneOfKey ((UINT16)k[i].code) != k[i].zone) {
+        printf ("FAIL key %s is zone %d, want %d\n", k[i].what, (int)L5pZoneOfKey ((UINT16)k[i].code), k[i].zone); fails++; bad = 1; }
+    if (L5pZoneOfKey (9999) != -1) { printf ("FAIL unknown key\n"); fails++; bad = 1; }
+    if (L5pZoneOfEfiKey (L'a', 0) != 0 || L5pZoneOfEfiKey (L'A', 0) != 0 || L5pZoneOfEfiKey (L'p', 0) != 2 ||
+        L5pZoneOfEfiKey (L' ', 0) != 1 || L5pZoneOfEfiKey (0x0D, 0) != 2 || L5pZoneOfEfiKey (L'0', 0) != 2 ||
+        L5pZoneOfEfiKey (L'1', 0) != 0 || L5pZoneOfEfiKey (0, SCAN_HOME) != 3 || L5pZoneOfEfiKey (0, SCAN_DELETE) != 3 ||
+        L5pZoneOfEfiKey (0, SCAN_INSERT) != 2 || L5pZoneOfEfiKey (0, SCAN_F1 + 4) != 1 || L5pZoneOfEfiKey (0, SCAN_ESC) != 0 ||
+        L5pZoneOfEfiKey (0, SCAN_UP) != 2) { printf ("FAIL firmware key map\n"); fails++; bad = 1; }
+    if (!bad) printf ("ok   key positions map to the right zones\n");
+  }
   return fails != 0;
 }
