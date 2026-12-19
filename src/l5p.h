@@ -48,6 +48,7 @@ typedef struct {
 extern EFI_SYSTEM_TABLE  *gST;
 extern EFI_BOOT_SERVICES *gBS;
 extern BOOLEAN            gVerbose;
+extern UINT32             gL5pTimeoutMs;
 extern L5P_CONFIG         gCfg;
 
 void        L5pInit (EFI_SYSTEM_TABLE *SystemTable);

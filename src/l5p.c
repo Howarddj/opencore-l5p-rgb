@@ -18,6 +18,7 @@ void *memcpy (void *d, const void *s, UINTN n) { UINT8 *a = d; const UINT8 *b = 
 EFI_SYSTEM_TABLE  *gST;
 EFI_BOOT_SERVICES *gBS;
 BOOLEAN            gVerbose;
+UINT32             gL5pTimeoutMs = 1000;   /* USB control transfer timeout; the resident animation lowers it */
 L5P_CONFIG         gCfg;
 UINT16             gL5pLastPid;
 
@@ -383,7 +384,7 @@ UINTN L5pApply (BOOLEAN *found)
     req.Index       = ifd.InterfaceNumber;
     req.Length      = sizeof (payload);
 
-    st = usb->UsbControlTransfer (usb, &req, EfiUsbDataOut, 1000, payload, sizeof (payload), &usbStatus);
+    st = usb->UsbControlTransfer (usb, &req, EfiUsbDataOut, gL5pTimeoutMs, payload, sizeof (payload), &usbStatus);
 
     Print ("L5pRgb: "); PrintHex (dev.IdVendor, 4); Print (":"); PrintHex (dev.IdProduct, 4);
     Print (" if "); PrintHex (ifd.InterfaceNumber, 2);

@@ -34,6 +34,11 @@
  * (The application build, L5pRgbApp.efi, is unloaded on return, so it never does this.) */
 #ifndef L5P_APP
 #define TICK_MS 80
+#ifdef L5P_TEST_ARGS
+#define FAIL_LIMIT 100000        /* the test keyboard refuses every report; keep ticking so the test can count frames */
+#else
+#define FAIL_LIMIT 3
+#endif
 static EFI_EVENT mTimer, mExit;
 static BOOLEAN   mStop;
 static UINT32    mFails;
@@ -56,8 +61,11 @@ static void EFIAPI OnTick (EFI_EVENT Event, VOID *Context)
   found = FALSE;
   (void)mFails; (void)found;
 #else
+  /* A frame is not worth waiting for: a keyboard that is slow to answer (it is often busy right after a reboot from
+   * another OS) must never hold up the boot. Short timeout, and give up after three failures in a row. */
+  gL5pTimeoutMs = 100;
   if (L5pApply (&found) > 0) mFails = 0;
-  else if (++mFails > 25) mStop = TRUE;    /* keyboard gone or refusing: give up quietly */
+  else if (++mFails >= FAIL_LIMIT) { mStop = TRUE; gBS->SetTimer (mTimer, TimerCancel, 0); }
 #endif
 }
 
@@ -112,7 +120,11 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
   if (!found)     Print ("L5pRgb: no supported keyboard found\n");
   else if (!sent) Print ("L5pRgb: keyboard found but it rejected the report\n");
   else            Print ("L5pRgb: done\n");
+#ifdef L5P_TEST_ARGS
   if (found) StartAnimation ();
+#else
+  if (found && sent) StartAnimation ();    /* only when the keyboard answered the first report */
+#endif
 
   /* Always succeed: a missing keyboard must never block booting. */
   return EFI_SUCCESS;
