@@ -200,9 +200,9 @@ Built-in effects (static, breath, smooth, wave) run in the keyboard itself, so f
 
 | OS | Build | Run at startup | Saved settings read from | Key fade / ripple |
 |---|---|---|---|---|
-| Linux (dry run tested, installer tested in a scratch tree) | `sudo ./install.sh` (see Linux install above) | the installer sets up the systemd service and udev rule | `/sys/firmware/efi/efivars` | yes, reads `/dev/input` (root or `input` group) |
+| Linux (dry run tested, installer tested in a scratch tree) | `sudo ./install.sh` (see Linux install above) | the installer sets up the systemd service and udev rule | `boot.cfg` on the mounted EFI partition | yes, reads `/dev/input` (root or `input` group) |
 | macOS (**not tested**) | `brew install hidapi`, then `make host HIDAPI=hidapi` | `host/macos/com.howarddj.l5prgbd.plist` (launchd) | `boot.cfg` on the EFI partition | not yet; they stay dim |
-| Windows (**not tested**) | MinGW or MSVC with hidapi | `host/windows/install-task.ps1` (as administrator) | firmware variable API (administrator) | not yet; they stay dim |
+| Windows (**not tested**) | MinGW or MSVC with hidapi | `host/windows/install-task.ps1` (as administrator) | `boot.cfg` (mount the EFI partition first) | not yet; they stay dim |
 
 The OS-side program was only run here in dry-run mode (frames and bytes), without the keyboard, and the macOS and Windows code paths are written but never executed. Only the Linux binary is built by CI and attached to releases. If `l5prgbd` doesn't see your saved look (EFI partition not mounted), pass the options on the command line or with `--profile FILE` instead.
 
