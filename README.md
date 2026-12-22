@@ -2,7 +2,7 @@
 
 `L5pRgbDxe.efi` is a small OpenCore UEFI driver (about 12 KB) that sets the 4-zone RGB keyboard backlight on Lenovo Legion 5 / 5 Pro, LOQ and IdeaPad Gaming 3 laptops **before macOS boots**. The keyboard controller keeps the last setting it was sent, so the colour stays on after macOS starts. No kext or macOS app is needed for it.
 
-`L5pRgbSetup.efi` is a small graphical setup screen you open from the OpenCore boot picker. It lets you pick the effect and the colour of each zone, shows each change on the keys straight away, and saves your choice to NVRAM, where the driver reads it on every boot. You can also keep looks as named **profiles**, small text files on your EFI partition that the tool and the driver can load. It has the same look as [opencore-partmgr](https://github.com/Howarddj/opencore-partmgr): rounded panels and pills, dark and light themes, and it scales up on 4K screens.
+`L5pRgbSetup.efi` is a small graphical setup screen you open from the OpenCore boot picker. It lets you pick the effect and the colour of each zone, shows each change on the keys straight away, and saves your choice as `EFI/OC/RgbProfiles/boot.cfg` on your EFI partition, where the driver reads it on every boot. You can also keep looks as named **profiles**, small text files on your EFI partition that the tool and the driver can load. It has the same look as [opencore-partmgr](https://github.com/Howarddj/opencore-partmgr): rounded panels and pills, dark and light themes, and it scales up on 4K screens.
 
 ![L5pRgb Setup, dark](docs/setup.png)
 ![L5pRgb Setup, light](docs/setup-light.png)
@@ -71,7 +71,6 @@ To check yours on Linux, run `lsusb | grep 048d`. If nothing is listed, your key
 </dict>
 ```
 
-5. Make sure `NVRAM → WriteFlash` is `true` (it is in most configs), or saved settings won't survive a reboot.
 
 You can also use ProperTree's *OC Snapshot* to add both entries. Afterwards, set `TextMode` to `true` on the tool.
 
@@ -86,7 +85,7 @@ Choose **Keyboard RGB** in the boot picker. If `Auxiliary` is `true`, press Spac
 | Up / Down / Tab | Select a row (rows that don't apply to the effect are skipped) |
 | Left / Right | Change the value: effect, brightness, speed, zone (all or 1-4), the next palette colour (red, orange, yellow, green, cyan, blue, purple, pink, white, black), or on the *Profile* row, load the previous or next profile |
 | Enter on *Colour* | Type an exact hex colour, e.g. `ff4000`, for the selected zone (or all four) |
-| S | *Save for boot*: save to NVRAM and exit |
+| S | *Save for boot*: save as `boot.cfg` on the EFI partition and exit |
 | R | Remove saved settings and reset |
 | P | Save the current look as a profile (asks for a name) |
 | D, D | Delete the selected profile (press D twice) |
@@ -101,7 +100,9 @@ Everything on the screen is clickable: the pills, the colour swatches, the hex b
 
 The setup screen uses whatever pointer the firmware offers, and the bottom right of the screen says which one it has seen ("Pointer: mouse/trackpad", or "none detected" until you move it). Many firmwares offer none. OpenCore ships `UsbMouseDxe.efi` and `Ps2MouseDxe.efi`: add them to `UEFI → Drivers` if the pointer doesn't work. Trackpads on the I2C bus (common in recent laptops) usually have no UEFI driver at all, so use the keyboard there, or a USB mouse.
 
-**Remove saved** (R) deletes the NVRAM entry, so the driver goes back to its config.plist `Arguments` from the next boot. Resetting NVRAM in the picker clears it too.
+**Remove saved** (R) deletes `boot.cfg` (and the firmware variable older versions used), so the driver goes back to its config.plist `Arguments` from the next boot.
+
+**Upgrading from v0.6.1 or older:** those versions saved to a firmware (NVRAM) variable. That variable is no longer read, because a saved variable was linked to a very slow reboot on at least one laptop. Open the setup tool once: it still shows the old saved look, and *Save for boot* (S) moves it to `boot.cfg` and deletes the variable. *Remove saved* deletes it too.
 
 ## Profiles
 
@@ -117,7 +118,7 @@ speed=3
 zones=00ff00,ffffff,ffffff,ffffff
 ```
 
-To use one at every boot without saving to NVRAM, put `profile=NAME` in the driver's `Arguments`, e.g. `profile=Gaming`. If the file is missing the driver carries on with its other settings. Profiles are plain files, so you can back them up, share them or switch between them by editing one word in config.plist.
+To use one at every boot instead of the saved look, put `profile=NAME` in the driver's `Arguments`, e.g. `profile=Gaming`. If the file is missing the driver carries on with its other settings. Profiles are plain files, so you can back them up, share them or switch between them by editing one word in config.plist.
 
 Settings are applied in this order, and later ones win:
 
@@ -162,7 +163,7 @@ Any key counts, including the ones that also drive the screen. These work only w
 Two parts, because UEFI code stops existing the moment the OS takes over (`ExitBootServices`):
 
 1. **Until the OS starts**, the driver itself keeps an animated effect running. With `effect=rainbow` (or any animated effect that doesn't need key presses) it stays loaded and sends a frame about every 80 ms through the OpenCore picker, then stops cleanly when the OS starts. Turn it off with `animate=off`. If the keyboard stops answering it gives up after about 25 failures, so it can't get stuck. This is a timer callback doing a USB transfer, which the QEMU test exercises but real firmware may be pickier, so tell me if the picker misbehaves and use `animate=off`.
-2. **Inside the OS**, `l5prgbd` (in `host/`) plays the same effects with the same engine and picks up the look you saved with the setup tool by reading the NVRAM variable, so there is nothing to configure twice. Built-in effects (static, breath, smooth, wave) are sent once and the keyboard keeps running them by itself, so the program exits right away for those.
+2. **Inside the OS**, `l5prgbd` (in `host/`) plays the same effects with the same engine and picks up the look you saved with the setup tool by reading `boot.cfg` from the mounted EFI partition (`/boot/efi`, `/efi` or `/boot` on Linux), so there is nothing to configure twice. Built-in effects (static, breath, smooth, wave) are sent once and the keyboard keeps running them by itself, so the program exits right away for those.
 
 ```
 l5prgbd                         # use what the setup tool saved ("Save for boot")
@@ -172,11 +173,11 @@ l5prgbd --dry-run --frames 5 effect=disco   # print frames, no keyboard needed
 l5prgbd --list                  # show matching keyboard interfaces
 ```
 
-Settings saved by the setup tool override the others (add `nvram=off` to ignore them), the same order as the driver.
+Settings saved by the setup tool (`boot.cfg`) override the others (add `nvram=off` to ignore them), the same order as the driver.
 
 ### Linux install
 
-`l5prgbd` is a small background helper. It is **not** part of the EFI files: those only run during boot, and a Linux program can't be started from the EFI partition. The helper is a normal Linux service that picks up where the driver stops, plays the same effect, and reads back the look you saved with "Save for boot".
+`l5prgbd` is a small background helper. It is **not** part of the EFI files: those only run during boot, and a Linux program can't be started from the EFI partition. The helper is a normal Linux service that picks up where the driver stops, plays the same effect, and reads back the look you saved with "Save for boot" (`boot.cfg` on the EFI partition, which must be mounted).
 
 Download `l5prgbd-linux.tar.gz` from the latest release (or use `host/linux/` in a source checkout), unpack it and run:
 
@@ -200,10 +201,10 @@ Built-in effects (static, breath, smooth, wave) run in the keyboard itself, so f
 | OS | Build | Run at startup | Saved settings read from | Key fade / ripple |
 |---|---|---|---|---|
 | Linux (dry run tested, installer tested in a scratch tree) | `sudo ./install.sh` (see Linux install above) | the installer sets up the systemd service and udev rule | `/sys/firmware/efi/efivars` | yes, reads `/dev/input` (root or `input` group) |
-| macOS (**not tested**) | `brew install hidapi`, then `make host HIDAPI=hidapi` | `host/macos/com.howarddj.l5prgbd.plist` (launchd) | `nvram` command | not yet; they stay dim |
+| macOS (**not tested**) | `brew install hidapi`, then `make host HIDAPI=hidapi` | `host/macos/com.howarddj.l5prgbd.plist` (launchd) | `boot.cfg` on the EFI partition | not yet; they stay dim |
 | Windows (**not tested**) | MinGW or MSVC with hidapi | `host/windows/install-task.ps1` (as administrator) | firmware variable API (administrator) | not yet; they stay dim |
 
-The OS-side program was only run here in dry-run mode (frames and bytes), without the keyboard, and the macOS and Windows code paths are written but never executed. Only the Linux binary is built by CI and attached to releases. On a Hackintosh the saved NVRAM variable is only visible to macOS if OpenCore is allowed to expose it; if `l5prgbd` doesn't see your saved look, pass the options on the command line instead.
+The OS-side program was only run here in dry-run mode (frames and bytes), without the keyboard, and the macOS and Windows code paths are written but never executed. Only the Linux binary is built by CI and attached to releases. If `l5prgbd` doesn't see your saved look (EFI partition not mounted), pass the options on the command line or with `--profile FILE` instead.
 
 ## Arguments
 
@@ -219,7 +220,7 @@ All arguments are optional and separated by spaces.
 | `theme=` | `dark` or `light`: starting theme of the setup screen (the driver ignores it) | `dark` |
 | `animate=` | `on`, `off`: keep an animated effect running until the OS starts | `on` |
 | `profile=` | name of a profile in `EFI/OC/RgbProfiles` (no `.cfg`), e.g. `Gaming` | – |
-| `nvram=` | `on` or `off`: use settings saved from the setup screen | `on` |
+| `nvram=` | `on` or `off`: use the settings saved from the setup screen (`boot.cfg`) | `on` |
 | `pid=` | extra USB product ID to accept, e.g. `c9a3` | – |
 | `retries=` | number of 100 ms retries while waiting for USB, if the keyboard isn't found yet | `10` |
 | `verbose` | print progress to the screen | off |
@@ -239,7 +240,7 @@ effect=off
 
 - **Nothing changes:** the driver's output scrolls past before the boot picker appears, so test it from OpenShell instead. Copy `L5pRgbApp.efi` (from `make app` or the CI artifact) next to `OpenShell.efi`, start the shell, and run `fs0:\EFI\OC\Tools\L5pRgbApp.efi verbose color=ff0000`. If you see `no supported keyboard found`, set `retries=30`, or check that `UEFI → ConnectDrivers` is `true`.
 - **`rejected the report`:** your keyboard uses a different protocol. Please open an issue and include your `lsusb` output.
-- **The setup screen says "Saving to NVRAM failed":** set `NVRAM → WriteFlash` to `true`.
+- **The setup screen says "Could not write EFI/OC/RgbProfiles/boot.cfg":** the EFI partition is read-only or full.
 - **The setup screen doesn't appear or shows text only:** set `TextMode` to `true` on the tool entry, and check that the screen is at least 800x700.
 - **"Could not write EFI/OC/RgbProfiles":** the EFI partition is read-only or the tool couldn't find it. The tool looks on the volume it was started from, then on every other FAT volume that has `EFI/OC`.
 - **The colour resets when macOS starts:** something in macOS is sending its own report. Nothing in a standard OpenCore setup does that.
@@ -259,7 +260,7 @@ make qemu-test  # boots OVMF in QEMU and drives the driver + setup screen (needs
 make qemu-mouse-test OC_ZIP=OpenCore-1.0.8-RELEASE.zip   # the same screen, clicked with a USB mouse
 ```
 
-You don't need EDK2. `src/efi.h` contains the few UEFI definitions the code uses, and `src/l5p.c` holds the parts shared by the driver and the setup screen, and `src/profiles.c` the profile files. `src/gfx.c` is a small software renderer for it, using DejaVu Sans (see `fonts/LICENSE-DejaVu`); `tools/mkfont.py` and `tools/mkicons.py` regenerate the font and icon data. On every push, CI runs these tests, including the mouse one (it downloads OpenCore's `UsbMouseDxe.efi` for QEMU's USB mouse). The QEMU test presses keys in the setup screen, saves to NVRAM and as a profile, checks that the driver reads both, then removes them again. Whenever a `v*` tag is pushed, CI attaches all three `.efi` files to a release.
+You don't need EDK2. `src/efi.h` contains the few UEFI definitions the code uses, and `src/l5p.c` holds the parts shared by the driver and the setup screen, and `src/profiles.c` the profile files. `src/gfx.c` is a small software renderer for it, using DejaVu Sans (see `fonts/LICENSE-DejaVu`); `tools/mkfont.py` and `tools/mkicons.py` regenerate the font and icon data. On every push, CI runs these tests, including the mouse one (it downloads OpenCore's `UsbMouseDxe.efi` for QEMU's USB mouse). The QEMU test presses keys in the setup screen, saves with Save for boot and as a profile, checks that the driver reads both, then removes them again. Whenever a `v*` tag is pushed, CI attaches all three `.efi` files to a release.
 
 On Arch, OVMF is in `/usr/share/edk2/x64/`, so run `make qemu-test OVMF_CODE=/usr/share/edk2/x64/OVMF_CODE.4m.fd OVMF_VARS=/usr/share/edk2/x64/OVMF_VARS.4m.fd`.
 

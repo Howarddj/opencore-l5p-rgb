@@ -104,14 +104,17 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
 #endif
   Print ("L5pRgb: starting\n");
 
-  if (gCfg.Profile[0]) {
+  if (gCfg.Profile[0] || gCfg.UseNvram) {
     L5pProfilesInit (ImageHandle);
-    if (EFI_ERROR (L5pProfileLoad (gCfg.Profile))) Print ("L5pRgb: profile not found\n");
-    else Print ("L5pRgb: loaded profile\n");
+    if (gCfg.Profile[0]) {
+      if (EFI_ERROR (L5pProfileLoad (gCfg.Profile))) Print ("L5pRgb: profile not found\n");
+      else Print ("L5pRgb: loaded profile\n");
+    }
+    /* "Save for boot" in L5pRgbSetup writes EFI/OC/RgbProfiles/boot.cfg. (Older versions kept it in a firmware
+     * variable; that is no longer read, because a saved variable was seen to slow down reboots.) */
+    if (gCfg.UseNvram && !EFI_ERROR (L5pProfileLoad (L"boot"))) Print ("L5pRgb: using settings saved by L5pRgbSetup\n");
     L5pProfilesDone ();
   }
-
-  if (gCfg.UseNvram && L5pLoadNvram ()) Print ("L5pRgb: using settings saved by L5pRgbSetup\n");
 
   L5pPrintSummary ();
 

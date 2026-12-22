@@ -518,7 +518,8 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
   L5pParseOptions (ImageHandle);
   L5pProfilesInit (ImageHandle);
   gVerbose  = FALSE;               /* never let debug text scribble over the screen */
-  mHasSaved = L5pLoadNvram ();
+  mHasSaved = !EFI_ERROR (L5pProfileLoad (L"boot"));    /* what "Save for boot" wrote: EFI/OC/RgbProfiles/boot.cfg */
+  if (!mHasSaved) mHasSaved = L5pLoadNvram ();          /* older versions kept it in a firmware variable; shown here so S moves it to the file */
   memcpy (&original, &gCfg, sizeof (original));
   mTheme = gCfg.Theme ? gCfg.Theme : THEME_DARK;
 
@@ -603,10 +604,11 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
         Preview ();
       }
     } else if (k.UnicodeChar == L's' || k.UnicodeChar == L'S') {
-      if (EFI_ERROR (L5pSaveNvram ())) {
-        mMsg   = L"Saving to NVRAM failed. Is NVRAM > WriteFlash on in config.plist?";
+      if (EFI_ERROR (L5pProfileSave (L"boot"))) {
+        mMsg   = L"Could not write EFI/OC/RgbProfiles/boot.cfg. Is the EFI partition writable?";
         mMsgOk = FALSE;
       } else {
+        L5pDeleteNvram ();                 /* older versions' firmware variable: not used any more, so clear it */
         mHasSaved = TRUE;
         mMsg      = L"Saved. These settings are used on every boot.";
         mMsgOk    = TRUE;
@@ -655,11 +657,13 @@ EFI_STATUS EFIAPI efi_main (EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTabl
       }
     } else if (k.UnicodeChar == L'r' || k.UnicodeChar == L'R') {
       if (mHasSaved) {
-        if (EFI_ERROR (L5pDeleteNvram ())) {
+        EFI_STATUS gone = L5pProfileDelete (L"boot");
+        if (EFI_ERROR (L5pDeleteNvram ()) && EFI_ERROR (gone)) {
           mMsg   = L"Could not remove the saved settings.";
           mMsgOk = FALSE;
         } else {
           mHasSaved = FALSE;
+          Refresh ();
           L5pSetDefaults ();           /* back to what the driver uses without them */
           L5pParseOptions (ImageHandle);
           gVerbose = FALSE;

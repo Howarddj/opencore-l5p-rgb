@@ -50,8 +50,35 @@ static int ApplySaved (const unsigned char *d, size_t n)
   return 1;
 }
 
+static void ParseText (const char *s);
+/* The look saved by "Save for boot" is the file EFI/OC/RgbProfiles/boot.cfg on the EFI partition. */
+static int LoadBootFile (void)
+{
+  static const char *const paths[] = {
+#if defined(__linux__)
+    "/boot/efi/EFI/OC/RgbProfiles/boot.cfg", "/efi/EFI/OC/RgbProfiles/boot.cfg", "/boot/EFI/OC/RgbProfiles/boot.cfg",
+    "/mnt/efi/EFI/OC/RgbProfiles/boot.cfg",
+#elif defined(__APPLE__)
+    "/Volumes/EFI/EFI/OC/RgbProfiles/boot.cfg",
+#else
+    "S:\\EFI\\OC\\RgbProfiles\\boot.cfg",
+#endif
+    NULL };
+  int i;
+  for (i = 0; paths[i]; i++) {
+    FILE *f = fopen (paths[i], "rb");
+    char buf[2048]; size_t n;
+    if (!f) continue;
+    n = fread (buf, 1, sizeof buf - 1, f); buf[n] = 0; fclose (f);
+    ParseText (buf);
+    return 1;
+  }
+  return 0;
+}
+
 static int LoadSaved (void)
 {
+  if (LoadBootFile ()) return 1;
   unsigned char buf[64];
   size_t n = 0;
 #if defined(__linux__)
